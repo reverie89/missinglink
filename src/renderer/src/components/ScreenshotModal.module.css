@@ -1,0 +1,124 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 32px;
+}
+
+.modal {
+  background: #1e1e2e;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.6);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #2e2e45;
+}
+
+.url {
+  flex: 1;
+  font-size: 0.82rem;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}
+
+.closeBtn {
+  background: none;
+  border: none;
+  color: #6b7280;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.closeBtn:hover {
+  background: #374151;
+  color: #e5e7eb;
+}
+
+.imageWrapper {
+  overflow: auto;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+}
+
+.loading {
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.screenshot {
+  display: block;
+  max-width: 100%;
+}
+
+.imageStage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.highlightBox {
+  position: absolute;
+  border: 4px solid #ef4444;
+  box-shadow: 0 0 0 10px rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  border-radius: 6px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.highlightLabel {
+  position: absolute;
+  top: -30px;
+  left: 0;
+  background: #ef4444;
+  color: #fff;
+  font: 700 12px/1.2 sans-serif;
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  border-top: 1px solid #2e2e45;
+  font-size: 0.78rem;
+}
+
+.meta {
+  color: #f87171;
+}
+
+.path {
+  color: #4b5563;
+  font-family: monospace;
+  font-size: 0.72rem;
+}

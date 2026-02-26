@@ -1,0 +1,321 @@
+.topBar {
+  background: #1e1e2e;
+  border-bottom: 1px solid #2e2e45;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+}
+
+.modeToggle {
+  display: flex;
+  gap: 2px;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 7px;
+  padding: 2px;
+}
+
+.modeBtn {
+  padding: 5px 14px;
+  background: transparent;
+  color: #6b7280;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 500;
+  transition: background 0.12s, color 0.12s;
+}
+
+.modeBtn:hover:not(:disabled) {
+  color: #c9d1e0;
+}
+
+.modeBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.modeBtnActive {
+  background: #3b82f6;
+  color: white;
+}
+
+.modeBtnActive:hover:not(:disabled) {
+  background: #2563eb;
+  color: white;
+}
+
+.crawlForm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.crawlInput {
+  flex: 1;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 6px;
+  color: #e5e7eb;
+  font-size: 0.85rem;
+  padding: 7px 10px;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.crawlInput:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.crawlInput:disabled {
+  opacity: 0.5;
+}
+
+.topBar button, .topBar input, .topBar textarea, .topBar form {
+  -webkit-app-region: no-drag;
+}
+
+.row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #c9d1e0;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.row2 {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.urlForm {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+
+.urlInput {
+  flex: 1;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 6px;
+  color: #e5e7eb;
+  font-size: 0.82rem;
+  padding: 6px 10px;
+  resize: none;
+  font-family: 'Consolas', 'Monaco', monospace;
+  line-height: 1.4;
+}
+
+.urlInput:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.addBtn {
+  padding: 6px 14px;
+  background: #374151;
+  color: #e5e7eb;
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  align-self: flex-end;
+}
+
+.addBtn:hover:not(:disabled) {
+  background: #4b5563;
+}
+
+.urlList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  border: 1px solid #2e2e45;
+  border-radius: 6px;
+  background: #111827;
+  -webkit-app-region: no-drag;
+}
+
+.urlListItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #1e2030;
+}
+
+.urlListItem:last-child {
+  border-bottom: none;
+}
+
+.urlListUrl {
+  flex: 1;
+  font-size: 0.78rem;
+  font-family: 'Consolas', 'Monaco', monospace;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.removeUrlBtn {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: #6b7280;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.removeUrlBtn:hover:not(:disabled) {
+  color: #f87171;
+  background: #2d1f1f;
+}
+
+.removeUrlBtn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.controls {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.urlCount {
+  font-size: 0.78rem;
+  color: #6b7280;
+  margin-right: auto;
+}
+
+.checkBtn {
+  padding: 8px 20px;
+  background: #3b82f6;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.checkBtn:hover:not(:disabled) {
+  background: #2563eb;
+}
+
+.checkBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cancelBtn {
+  padding: 8px 20px;
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.cancelBtn:hover {
+  background: #b91c1c;
+}
+
+.exportBtn {
+  padding: 6px 14px;
+  background: #059669;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.exportBtn:hover:not(:disabled) {
+  background: #047857;
+}
+
+.exportBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.clearBtn {
+  padding: 6px 14px;
+  background: #374151;
+  color: #9ca3af;
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.clearBtn:hover:not(:disabled) {
+  background: #4b5563;
+}
+
+.clearBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.progressBar {
+  flex: 1;
+  height: 4px;
+  background: #374151;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: #3b82f6;
+  border-radius: 2px;
+  transition: width 0.2s ease;
+}
+
+.progressText {
+  font-size: 0.78rem;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.brokenCount {
+  color: #f87171;
+}
+
+.warningCount {
+  color: #fbbf24;
+}

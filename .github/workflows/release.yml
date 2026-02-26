@@ -1,0 +1,117 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_flag: --win
+            arch_flag: --x64
+            artifact_glob: dist/*.exe
+            artifact_name: windows-x64
+
+          - os: windows-latest
+            platform_flag: --win
+            arch_flag: --arm64
+            artifact_glob: dist/*.exe
+            artifact_name: windows-arm64
+
+          - os: macos-13
+            platform_flag: --mac
+            arch_flag: --x64
+            artifact_glob: dist/*.dmg
+            artifact_name: macos-x64
+
+          - os: macos-latest
+            platform_flag: --mac
+            arch_flag: --arm64
+            artifact_glob: dist/*.dmg
+            artifact_name: macos-arm64
+
+          - os: ubuntu-latest
+            platform_flag: --linux
+            arch_flag: --x64
+            artifact_glob: dist/*.AppImage
+            artifact_name: linux-x64
+
+          - os: ubuntu-latest
+            platform_flag: --linux
+            arch_flag: --arm64
+            artifact_glob: dist/*.AppImage
+            artifact_name: linux-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Linux build dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y rpm fakeroot dpkg
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build (compile source)
+        run: npm run build
+
+      - name: Package (electron-builder)
+        run: npx electron-builder ${{ matrix.platform_flag }} ${{ matrix.arch_flag }} --publish never
+        env:
+          # macOS code signing (optional — builder skips signing gracefully if absent)
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # macOS notarization (optional)
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Windows code signing (optional)
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+          merge-multiple: false
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: artifacts/**/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
