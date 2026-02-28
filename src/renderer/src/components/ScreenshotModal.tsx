@@ -62,6 +62,11 @@ export function ScreenshotModal() {
             ✕
           </button>
         </div>
+        {selectedResult.screenshotAnnotationError && (
+          <div className={styles.annotationWarning}>
+            Annotation failed: {selectedResult.screenshotAnnotationError}
+          </div>
+        )}
         <div className={styles.imageWrapper}>
           {dataUrl ? (
             <img

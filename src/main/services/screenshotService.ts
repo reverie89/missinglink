@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Rectangle } from 'electron'
 import path from 'path'
 import fs from 'fs'
+import Jimp from 'jimp'
 
 const SCREENSHOT_WIDTH = 1280
 const SCREENSHOT_HEIGHT = 800
@@ -13,6 +14,7 @@ const TARGET_LOOKUP_INTERVAL_MS = 300
 
 interface CaptureScreenshotResult {
   outputPath: string
+  annotationError?: string
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
@@ -75,16 +77,151 @@ function normalizeClip(raw: unknown): Rectangle | undefined {
   return { x, y, width, height }
 }
 
+async function annotateHighlight(
+  jpegBuffer: Buffer,
+  imgX: number,
+  imgY: number,
+  w: number,
+  h: number,
+): Promise<Buffer> {
+  const image = await Jimp.read(jpegBuffer)
+  const red = 0xef4444ff   // #ef4444 fully opaque for border
+  const redFill = 0xef444426  // ~15% alpha fill
+  const redGlow = 0xef444459  // ~35% alpha glow
+
+  // Outer glow rect (10px outset left/right/bottom only; no upward bleed)
+  drawFilledRect(image, Math.max(0, imgX - 10), imgY, w + 20, h + 10, redGlow)
+  // Inner fill
+  drawFilledRect(image, imgX, imgY, w, h, redFill)
+  // 4px border
+  drawBorderRect(image, imgX, imgY, w, h, red, 4)
+
+  // "Broken Link" label background — anchored to top of highlight box
+  const labelY = imgY
+  drawFilledRect(image, imgX, labelY - 19, 100, 22, red)
+
+  // Text via built-in jimp font — non-fatal: box/border are the critical annotation
+  try {
+    const font = await Jimp.loadFont(Jimp.FONT_SANS_16_WHITE)
+    image.print(font, imgX + 4, labelY - 20, 'Broken Link')
+  } catch {
+    // label text optional; box and border are already drawn
+  }
+
+  return image.getBufferAsync(Jimp.MIME_JPEG)
+}
+
+function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number, color: number): void {
+  const { width, height } = image.bitmap
+  for (let py = y; py < Math.min(y + h, height); py++) {
+    for (let px = x; px < Math.min(x + w, width); px++) {
+      // Alpha blend onto existing pixel
+      const src = Jimp.intToRGBA(color)
+      const dst = Jimp.intToRGBA(image.getPixelColor(px, py))
+      const a = src.a / 255
+      const blended = Jimp.rgbaToInt(
+        Math.round(src.r * a + dst.r * (1 - a)),
+        Math.round(src.g * a + dst.g * (1 - a)),
+        Math.round(src.b * a + dst.b * (1 - a)),
+        255,
+      )
+      image.setPixelColor(blended, px, py)
+    }
+  }
+}
+
+function drawBorderRect(image: Jimp, x: number, y: number, w: number, h: number, color: number, thickness: number): void {
+  const { width, height } = image.bitmap
+  for (let t = 0; t < thickness; t++) {
+    for (let px = x; px < Math.min(x + w, width); px++) {
+      if (y + t < height) image.setPixelColor(color, px, y + t)
+      if (y + h - 1 - t >= 0 && y + h - 1 - t < height) image.setPixelColor(color, px, y + h - 1 - t)
+    }
+    for (let py = y; py < Math.min(y + h, height); py++) {
+      if (x + t < width) image.setPixelColor(color, x + t, py)
+      if (x + w - 1 - t >= 0 && x + w - 1 - t < width) image.setPixelColor(color, x + w - 1 - t, py)
+    }
+  }
+}
+
 async function writeCapture(
   win: BrowserWindow,
   outputPath: string,
   clip?: Rectangle,
+  highlight?: Rectangle,
   signal?: AbortSignal,
-): Promise<void> {
-  const image = await win.webContents.capturePage(clip)
+): Promise<{ annotationError?: string }> {
+  const nativeImg = await win.webContents.capturePage(clip)
   if (signal?.aborted) throw createAbortError()
-  const buffer = image.toJPEG(SCREENSHOT_QUALITY)
+
+  // Scan raw BGRA bitmap for the magenta (#FF00FF) and cyan (#00FFFF) markers injected by JS before capture.
+  // Must happen before toJPEG() — JPEG DCT compression would corrupt single-pixel colors.
+  let foundImgX = -1
+  let foundImgY = -1
+  let foundBrX = -1
+  let foundBrY = -1
+  if (highlight && clip) {
+    const raw = nativeImg.toBitmap()  // BGRA, stride = width * 4
+    const { width: imgW, height: imgH } = nativeImg.getSize()
+    
+    // Find magenta marker (top-left) - BGRA layout: [B, G, R, A] — magenta = B≈255, G≈0, R≈255
+    outerMagenta: for (let py = 0; py < imgH; py++) {
+      for (let px = 0; px < imgW; px++) {
+        const i = (py * imgW + px) * 4
+        if (raw[i] > 200 && raw[i + 1] < 30 && raw[i + 2] > 200) {
+          foundImgX = px
+          foundImgY = py
+          break outerMagenta
+        }
+      }
+    }
+    
+    // Find cyan marker (bottom-right) - BGRA layout: [B, G, R, A] — cyan = B≈255, G≈255, R≈0
+    outerCyan: for (let py = 0; py < imgH; py++) {
+      for (let px = 0; px < imgW; px++) {
+        const i = (py * imgW + px) * 4
+        if (raw[i] > 200 && raw[i + 1] > 200 && raw[i + 2] < 30) {
+          foundBrX = px
+          foundBrY = py
+          break outerCyan
+        }
+      }
+    }
+  }
+
+  let buffer = nativeImg.toJPEG(SCREENSHOT_QUALITY)
+  let annotationError: string | undefined
+  if (highlight && clip) {
+    // Use dual markers for precise positioning and dimensions when both are found
+    let imgX = foundImgX >= 0 ? foundImgX : Math.max(0, highlight.x - clip.x)
+    let imgY = foundImgY >= 0 ? foundImgY : Math.max(0, highlight.y - clip.y)
+    let w = highlight.width
+    let h = highlight.height
+    
+    // If both markers found, use them for precise dimensions
+    if (foundImgX >= 0 && foundImgY >= 0 && foundBrX >= 0 && foundBrY >= 0) {
+      // Calculate width and height from marker positions
+      const markerWidth = Math.max(1, foundBrX - foundImgX)
+      const markerHeight = Math.max(1, foundBrY - foundImgY)
+      
+      // Use marker dimensions if they're reasonable (not too small or too large compared to highlight)
+      const reasonableWidth = markerWidth > 0 && markerWidth <= highlight.width * 1.5
+      const reasonableHeight = markerHeight > 0 && markerHeight <= highlight.height * 1.5
+      
+      if (reasonableWidth && reasonableHeight) {
+        w = markerWidth
+        h = markerHeight
+      }
+    }
+    
+    try {
+      buffer = await annotateHighlight(buffer, imgX, imgY, w, h)
+    } catch (err) {
+      annotationError = (err as Error).message ?? String(err)
+    }
+  }
   fs.writeFileSync(outputPath, buffer)
+  return { annotationError }
 }
 
 /**
@@ -114,7 +251,6 @@ export async function captureScreenshot(
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
-      deviceScaleFactor: 1,
     },
   })
   activeScreenshotWindows.add(win)
@@ -305,15 +441,20 @@ export async function captureScreenshot(
             const height = Math.min(maxHeight, Math.min(420, rect.height + padding * 2))
             if (width <= 0 || height <= 0) return null
 
-            // Inject annotation overlay into the page DOM while coordinates are fresh
-            const labelY = Math.max(0, highlight.y - 28)
-            const overlayContainer = document.createElement('div')
-            overlayContainer.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:2147483647;pointer-events:none;'
-            overlayContainer.innerHTML =
-              '<div style="position:absolute;left:' + Math.max(0, highlight.x - 10) + 'px;top:' + Math.max(0, highlight.y - 10) + 'px;width:' + (highlight.width + 20) + 'px;height:' + (highlight.height + 20) + 'px;border-radius:10px;background:rgba(239,68,68,0.35);"></div>' +
-              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + highlight.y + 'px;width:' + highlight.width + 'px;height:' + highlight.height + 'px;border-radius:6px;background:rgba(239,68,68,0.14);border:4px solid #ef4444;box-sizing:border-box;"></div>' +
-              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + labelY + 'px;padding:3px 8px;border-radius:4px;background:#ef4444;font-family:sans-serif;font-size:12px;font-weight:700;color:white;letter-spacing:0.24px;line-height:14px;">Broken Link</div>'
-            document.documentElement.appendChild(overlayContainer)
+            // Inject magenta 4×4 marker at the element's top-left (position:fixed so no
+            // layout shift). capturePage will capture it as ground-truth pixel coordinates.
+            document.getElementById('__ml_marker__')?.remove()
+            const __m = document.createElement('div')
+            __m.id = '__ml_marker__'
+            __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:#FF00FF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+            document.documentElement.appendChild(__m)
+
+            // Inject cyan 4×4 marker at the element's bottom-right to determine dimensions.
+            document.getElementById('__ml_marker_br__')?.remove()
+            const __br = document.createElement('div')
+            __br.id = '__ml_marker_br__'
+            __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:#00FFFF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+            document.documentElement.appendChild(__br)
             await settleLayout()
 
             return { clip: { x, y, width, height }, highlight, coverage: best.coverage }
@@ -333,19 +474,20 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
+    let annotationError: string | undefined
     try {
-      await writeCapture(win, outputPath, clip, signal)
+      ;({ annotationError } = await writeCapture(win, outputPath, clip, highlightViewport, signal))
     } catch (err) {
       if (signal?.aborted || (err as Error).name === 'AbortError') {
         throw createAbortError()
       }
       // Retry without clip when clipped capture fails or first paint wasn't ready.
       throwIfAborted(signal)
-      await writeCapture(win, outputPath, undefined, signal)
+      ;({ annotationError } = await writeCapture(win, outputPath, undefined, undefined, signal))
     }
 
     throwIfAborted(signal)
-    return { outputPath }
+    return { outputPath, annotationError }
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {
@@ -367,8 +509,26 @@ export async function closeBrowser(): Promise<void> {
 }
 
 /**
+ * Delete all screenshot files.
+ * Called on app startup and when Clear button is used.
+ */
+export function clearAllScreenshots(): void {
+  const screenshotsDir = getScreenshotsDir()
+  if (!fs.existsSync(screenshotsDir)) return
+
+  for (const file of fs.readdirSync(screenshotsDir)) {
+    const filePath = path.join(screenshotsDir, file)
+    try {
+      fs.unlinkSync(filePath)
+    } catch {
+      // ignore files we can't delete
+    }
+  }
+}
+
+/**
  * Delete screenshot files older than CLEANUP_AGE_DAYS.
- * Called on app startup.
+ * Called on app startup (legacy function for backward compatibility).
  */
 export function cleanupOldScreenshots(): void {
   const screenshotsDir = getScreenshotsDir()

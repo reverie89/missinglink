@@ -28,7 +28,8 @@ export interface LinkCheckResult {
   responseTime: number | null; // ms; null for network errors
   errorCategory: ErrorCategory;
   errorDetails: ErrorDetails;
-  screenshotPath?: string;   // set only for broken links
+  screenshotPath?: string;            // set only for broken links
+  screenshotAnnotationError?: string; // set when annotation drawing failed
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
 }
