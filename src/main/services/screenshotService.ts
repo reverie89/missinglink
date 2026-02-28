@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Rectangle } from 'electron'
 import path from 'path'
 import fs from 'fs'
+import Jimp from 'jimp'
 
 const SCREENSHOT_WIDTH = 1280
 const SCREENSHOT_HEIGHT = 800
@@ -13,6 +14,7 @@ const TARGET_LOOKUP_INTERVAL_MS = 300
 
 interface CaptureScreenshotResult {
   outputPath: string
+  annotationError?: string
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
@@ -75,16 +77,96 @@ function normalizeClip(raw: unknown): Rectangle | undefined {
   return { x, y, width, height }
 }
 
+async function annotateHighlight(
+  jpegBuffer: Buffer,
+  highlight: Rectangle,
+  clip: Rectangle,
+): Promise<Buffer> {
+  const imgX = Math.max(0, highlight.x - clip.x)
+  const imgY = Math.max(0, highlight.y - clip.y)
+  const w = highlight.width
+  const h = highlight.height
+
+  const image = await Jimp.read(jpegBuffer)
+  const red = 0xef4444ff   // #ef4444 fully opaque for border
+  const redFill = 0xef444426  // ~15% alpha fill
+  const redGlow = 0xef444459  // ~35% alpha glow
+
+  // Outer glow rect (10px outset)
+  drawFilledRect(image, Math.max(0, imgX - 10), Math.max(0, imgY - 10), w + 20, h + 20, redGlow)
+  // Inner fill
+  drawFilledRect(image, imgX, imgY, w, h, redFill)
+  // 4px border
+  drawBorderRect(image, imgX, imgY, w, h, red, 4)
+
+  // "Broken Link" label background
+  const labelY = Math.max(0, imgY - 26)
+  drawFilledRect(image, imgX, labelY, 100, 22, red)
+
+  // Text via built-in jimp font — non-fatal: box/border are the critical annotation
+  try {
+    const font = await Jimp.loadFont(Jimp.FONT_SANS_16_WHITE)
+    image.print(font, imgX + 4, labelY + 3, 'Broken Link')
+  } catch {
+    // label text optional; box and border are already drawn
+  }
+
+  return image.getBufferAsync(Jimp.MIME_JPEG)
+}
+
+function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number, color: number): void {
+  const { width, height } = image.bitmap
+  for (let py = y; py < Math.min(y + h, height); py++) {
+    for (let px = x; px < Math.min(x + w, width); px++) {
+      // Alpha blend onto existing pixel
+      const src = Jimp.intToRGBA(color)
+      const dst = Jimp.intToRGBA(image.getPixelColor(px, py))
+      const a = src.a / 255
+      const blended = Jimp.rgbaToInt(
+        Math.round(src.r * a + dst.r * (1 - a)),
+        Math.round(src.g * a + dst.g * (1 - a)),
+        Math.round(src.b * a + dst.b * (1 - a)),
+        255,
+      )
+      image.setPixelColor(blended, px, py)
+    }
+  }
+}
+
+function drawBorderRect(image: Jimp, x: number, y: number, w: number, h: number, color: number, thickness: number): void {
+  const { width, height } = image.bitmap
+  for (let t = 0; t < thickness; t++) {
+    for (let px = x; px < Math.min(x + w, width); px++) {
+      if (y + t < height) image.setPixelColor(color, px, y + t)
+      if (y + h - 1 - t >= 0 && y + h - 1 - t < height) image.setPixelColor(color, px, y + h - 1 - t)
+    }
+    for (let py = y; py < Math.min(y + h, height); py++) {
+      if (x + t < width) image.setPixelColor(color, x + t, py)
+      if (x + w - 1 - t >= 0 && x + w - 1 - t < width) image.setPixelColor(color, x + w - 1 - t, py)
+    }
+  }
+}
+
 async function writeCapture(
   win: BrowserWindow,
   outputPath: string,
   clip?: Rectangle,
+  highlight?: Rectangle,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<{ annotationError?: string }> {
   const image = await win.webContents.capturePage(clip)
   if (signal?.aborted) throw createAbortError()
-  const buffer = image.toJPEG(SCREENSHOT_QUALITY)
+  let buffer = image.toJPEG(SCREENSHOT_QUALITY)
+  let annotationError: string | undefined
+  if (highlight && clip) {
+    try {
+      buffer = await annotateHighlight(buffer, highlight, clip)
+    } catch (err) {
+      annotationError = (err as Error).message ?? String(err)
+    }
+  }
   fs.writeFileSync(outputPath, buffer)
+  return { annotationError }
 }
 
 /**
@@ -305,17 +387,6 @@ export async function captureScreenshot(
             const height = Math.min(maxHeight, Math.min(420, rect.height + padding * 2))
             if (width <= 0 || height <= 0) return null
 
-            // Inject annotation overlay into the page DOM while coordinates are fresh
-            const labelY = Math.max(0, highlight.y - 28)
-            const overlayContainer = document.createElement('div')
-            overlayContainer.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:2147483647;pointer-events:none;'
-            overlayContainer.innerHTML =
-              '<div style="position:absolute;left:' + Math.max(0, highlight.x - 10) + 'px;top:' + Math.max(0, highlight.y - 10) + 'px;width:' + (highlight.width + 20) + 'px;height:' + (highlight.height + 20) + 'px;border-radius:10px;background:rgba(239,68,68,0.35);"></div>' +
-              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + highlight.y + 'px;width:' + highlight.width + 'px;height:' + highlight.height + 'px;border-radius:6px;background:rgba(239,68,68,0.14);border:4px solid #ef4444;box-sizing:border-box;"></div>' +
-              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + labelY + 'px;padding:3px 8px;border-radius:4px;background:#ef4444;font-family:sans-serif;font-size:12px;font-weight:700;color:white;letter-spacing:0.24px;line-height:14px;">Broken Link</div>'
-            document.documentElement.appendChild(overlayContainer)
-            await settleLayout()
-
             return { clip: { x, y, width, height }, highlight, coverage: best.coverage }
           })()`,
             true
@@ -333,19 +404,20 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
+    let annotationError: string | undefined
     try {
-      await writeCapture(win, outputPath, clip, signal)
+      ;({ annotationError } = await writeCapture(win, outputPath, clip, highlightViewport, signal))
     } catch (err) {
       if (signal?.aborted || (err as Error).name === 'AbortError') {
         throw createAbortError()
       }
       // Retry without clip when clipped capture fails or first paint wasn't ready.
       throwIfAborted(signal)
-      await writeCapture(win, outputPath, undefined, signal)
+      ;({ annotationError } = await writeCapture(win, outputPath, undefined, undefined, signal))
     }
 
     throwIfAborted(signal)
-    return { outputPath }
+    return { outputPath, annotationError }
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {

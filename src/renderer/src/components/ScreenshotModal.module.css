@@ -55,6 +55,14 @@
   color: #e5e7eb;
 }
 
+.annotationWarning {
+  padding: 6px 16px;
+  background: #422006;
+  border-bottom: 1px solid #92400e;
+  color: #fcd34d;
+  font-size: 0.78rem;
+}
+
 .imageWrapper {
   overflow: auto;
   flex: 1;
