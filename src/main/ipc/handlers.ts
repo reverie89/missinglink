@@ -13,132 +13,133 @@ import {
 } from '../services/screenshotService'
 import { exportToCsv } from '../services/exportService'
 
-// One AbortController per check session
-let checkAbortController: AbortController | null = null
+// Global cancellation state management
+let currentAbortController: AbortController | null = null
+
+// Create a proper AbortController-based signal for operations
+function createAbortSignal(): AbortSignal {
+  currentAbortController = new AbortController()
+  return currentAbortController.signal
+}
+
+// Cancel the current operation
+function cancelCurrentOperation(): void {
+  if (currentAbortController) {
+    currentAbortController.abort()
+    currentAbortController = null
+  }
+}
 
 export function registerIpcHandlers(win: BrowserWindow): void {
-  // ── CHECK_URLS ─────────────────────────────────────────────────────────────
-  ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
-    if (checkAbortController) {
-      checkAbortController.abort()
-      await closeBrowser()
-    }
-    const controller = new AbortController()
-    checkAbortController = controller
-    const { signal } = controller
-    const isRunActive = () => checkAbortController === controller && !signal.aborted
-    let snCounter = 0
+// ── CHECK_URLS ─────────────────────────────────────────────────────────────
+ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
+  // Create a new abort signal for this operation
+  const signal = createAbortSignal()
+  
+  // Close any existing browser before starting new operation
+  await closeBrowser()
+  
+  let snCounter = 0
 
-    try {
-      await checkLinks(urls, {
-        signal,
-        onProgress: (progress) => {
-          if (!isRunActive()) return
-          if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
-        },
-        onResult: async (result: LinkCheckResult) => {
-          if (!isRunActive()) return
-          result.sn = ++snCounter
+  try {
+    await checkLinks(urls, {
+      signal,
+      onProgress: (progress) => {
+        if (signal.aborted) return
+        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
+      },
+      onResult: async (result: LinkCheckResult) => {
+        if (signal.aborted) return
+        result.sn = ++snCounter
 
-          // Take a screenshot for broken links
-          if (isBroken(result.errorCategory) && isRunActive()) {
-            const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
-              typeof v === 'string' && arr.indexOf(v) === i
-            )
-            for (const pageToShot of candidates) {
-              if (!isRunActive()) return
-              try {
-                const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
-                if (!isRunActive()) return
-                result.screenshotPath = capture.outputPath
-                result.screenshotHighlight = capture.highlight
-                break
-              } catch (err) {
-                if (!isRunActive() || (err as Error).name === 'AbortError') return
-                console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
-              }
+        // Take a screenshot for broken links
+        if (isBroken(result.errorCategory) && !signal.aborted) {
+          const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
+            typeof v === 'string' && arr.indexOf(v) === i
+          )
+          for (const pageToShot of candidates) {
+            if (signal.aborted) return
+            try {
+              const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
+              if (signal.aborted) return
+              result.screenshotPath = capture.outputPath
+              break
+            } catch (err) {
+              if (signal.aborted) return
+              console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
             }
           }
-          if (!isRunActive()) return
-          if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
-        },
-      })
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        console.error('[handlers] checkLinks error:', err)
-      }
-    } finally {
-      if (checkAbortController === controller) {
-        await closeBrowser()
-        checkAbortController = null
-      }
+        }
+        if (signal.aborted) return
+        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+      },
+    })
+  } catch (err) {
+    if (!signal.aborted) {
+      console.error('[handlers] checkLinks error:', err)
     }
-  })
-
-  // ── CRAWL_SITE ─────────────────────────────────────────────────────────────
-  ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
-    if (checkAbortController) {
-      checkAbortController.abort()
-      await closeBrowser()
-    }
-    const controller = new AbortController()
-    checkAbortController = controller
-    const { signal } = controller
-    const isRunActive = () => checkAbortController === controller && !signal.aborted
-    let snCounter = 0
-
-    try {
-      await crawlSite(startUrl, {
-        signal,
-        onProgress: (progress) => {
-          if (!isRunActive()) return
-          if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
-        },
-        onResult: async (result: LinkCheckResult) => {
-          if (!isRunActive()) return
-          result.sn = ++snCounter
-
-          if (isBroken(result.errorCategory) && isRunActive()) {
-            const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
-              typeof v === 'string' && arr.indexOf(v) === i
-            )
-            for (const pageToShot of candidates) {
-              if (!isRunActive()) return
-              try {
-                const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
-                if (!isRunActive()) return
-                result.screenshotPath = capture.outputPath
-                result.screenshotHighlight = capture.highlight
-                break
-              } catch (err) {
-                if (!isRunActive() || (err as Error).name === 'AbortError') return
-                console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
-              }
-            }
-          }
-          if (!isRunActive()) return
-          if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
-        },
-      })
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        console.error('[handlers] crawlSite error:', err)
-      }
-    } finally {
-      if (checkAbortController === controller) {
-        await closeBrowser()
-        checkAbortController = null
-      }
-    }
-  })
-
-  // ── CANCEL_CHECK ───────────────────────────────────────────────────────────
-  ipcMain.on(IpcChannels.CANCEL_CHECK, async () => {
-    const controller = checkAbortController
-    checkAbortController = null
-    controller?.abort()
+  } finally {
     await closeBrowser()
-  })
+  }
+})
+
+// ── CRAWL_SITE ─────────────────────────────────────────────────────────────
+ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
+  // Create a new abort signal for this operation
+  const signal = createAbortSignal()
+  
+  // Close any existing browser before starting new operation
+  await closeBrowser()
+  
+  let snCounter = 0
+
+  try {
+    await crawlSite(startUrl, {
+      signal,
+      onProgress: (progress) => {
+        if (signal.aborted) return
+        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
+      },
+      onResult: async (result: LinkCheckResult) => {
+        if (signal.aborted) return
+        result.sn = ++snCounter
+
+        if (isBroken(result.errorCategory) && !signal.aborted) {
+          const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
+            typeof v === 'string' && arr.indexOf(v) === i
+          )
+          for (const pageToShot of candidates) {
+            if (signal.aborted) return
+            try {
+              const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
+              if (signal.aborted) return
+              result.screenshotPath = capture.outputPath
+              break
+            } catch (err) {
+              if (signal.aborted) return
+              console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
+            }
+          }
+        }
+        if (signal.aborted) return
+        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+      },
+    })
+  } catch (err) {
+    if (!signal.aborted) {
+      console.error('[handlers] crawlSite error:', err)
+    }
+  } finally {
+    await closeBrowser()
+  }
+})
+
+// ── CANCEL_CHECK ───────────────────────────────────────────────────────────
+ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
+  // Use the new cancellation system
+  cancelCurrentOperation()
+  closeBrowser()
+})
 
   // ── EXPORT_RESULTS ─────────────────────────────────────────────────────────
   ipcMain.handle(

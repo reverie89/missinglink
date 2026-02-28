@@ -7,17 +7,29 @@ import '../electron.d.ts'
 /**
  * Orchestrates the link check and site crawl workflows.
  * - Manages subscriptions to IPC progress/result events
- * - Dispatches results to the Zustand store
+ * - Dispatches results to the Zustand store based on operation type
  *
  * Note: the store's setProcessing actions are called here,
  * not inside the store itself — the store owns state, this hook owns the workflow.
  */
 export function useLinkChecker() {
-  const { urls, setProcessing, updateProgress, addResult, isProcessing, results } = useAppStore()
+  const { 
+    urls, 
+    mode, 
+    isProcessing,
+    setProcessing, 
+    updateProgress, 
+    updateUrlCheckProgress, 
+    updateCrawlProgress, 
+    addUrlCheckResult, 
+    addCrawlResult, 
+    urlCheckResults, 
+    crawlResults 
+  } = useAppStore()
   const unsubscribeRefs = useRef<Array<() => void>>([])
 
   function cleanup() {
-    unsubscribeRefs.current.forEach((fn) => fn())
+    unsubscribeRefs.current.forEach((fn: () => void) => fn())
     unsubscribeRefs.current = []
   }
 
@@ -28,15 +40,27 @@ export function useLinkChecker() {
   function subscribeToEvents() {
     const unsubProgress = window.electronAPI.onProgress((data: ProgressUpdate) => {
       updateProgress(data)
+      // Route progress to the appropriate operation-specific progress state
+      if (mode === 'check') {
+        updateUrlCheckProgress(data)
+      } else {
+        updateCrawlProgress(data)
+      }
     })
     const unsubResult = window.electronAPI.onResult((result: LinkCheckResult) => {
-      addResult(result)
+      // Route results to the appropriate result array based on current mode
+      if (mode === 'check') {
+        addUrlCheckResult(result)
+      } else {
+        addCrawlResult(result)
+      }
     })
     unsubscribeRefs.current = [unsubProgress, unsubResult]
   }
 
   async function startCheck() {
-    if (isProcessing || urls.length === 0) return
+    // Prevent starting new operation if already processing
+    if (urls.length === 0 || isProcessing) return
 
     cleanup()
     setProcessing(true)
@@ -44,6 +68,8 @@ export function useLinkChecker() {
 
     try {
       await window.electronAPI.checkUrls(urls)
+    } catch (error) {
+      console.error('Check URLs error:', error)
     } finally {
       setProcessing(false)
       cleanup()
@@ -51,7 +77,8 @@ export function useLinkChecker() {
   }
 
   async function startCrawl(domain: string) {
-    if (isProcessing || !domain.trim()) return
+    // Prevent starting new operation if already processing
+    if (!domain.trim() || isProcessing) return
 
     cleanup()
     setProcessing(true)
@@ -59,6 +86,8 @@ export function useLinkChecker() {
 
     try {
       await window.electronAPI.crawlSite(domain.trim())
+    } catch (error) {
+      console.error('Crawl site error:', error)
     } finally {
       setProcessing(false)
       cleanup()
@@ -66,15 +95,21 @@ export function useLinkChecker() {
   }
 
   function cancelCheck() {
-    window.electronAPI.cancelCheck()
+    // Improved cancellation with proper state management
+    if (!isProcessing) return
+    
     setProcessing(false)
     cleanup()
+    window.electronAPI.cancelCheck()
   }
+
+  // Get the appropriate results based on current mode
+  const currentResults = mode === 'check' ? urlCheckResults : crawlResults
 
   return {
     startCheck,
     startCrawl,
     cancelCheck,
-    brokenCount: results.filter((r) => isBroken(r.errorCategory)).length,
+    brokenCount: currentResults.filter((r) => isBroken(r.errorCategory)).length,
   }
 }

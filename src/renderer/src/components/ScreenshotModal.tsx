@@ -6,7 +6,6 @@ export function ScreenshotModal() {
   const selectedResult = useAppStore((s) => s.selectedResult)
   const selectResult = useAppStore((s) => s.selectResult)
   const [dataUrl, setDataUrl] = useState('')
-  const [imageSize, setImageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -24,7 +23,6 @@ export function ScreenshotModal() {
     let cancelled = false
     if (!selectedResult?.screenshotPath) {
       setDataUrl('')
-      setImageSize({ width: 0, height: 0 })
       return
     }
     window.electronAPI
@@ -42,17 +40,6 @@ export function ScreenshotModal() {
   }, [selectedResult?.screenshotPath])
 
   if (!selectedResult?.screenshotPath) return null
-
-  const highlight = selectedResult.screenshotHighlight
-  const highlightStyle =
-    highlight && imageSize.width > 0 && imageSize.height > 0
-      ? {
-          left: `${(highlight.x / imageSize.width) * 100}%`,
-          top: `${(highlight.y / imageSize.height) * 100}%`,
-          width: `${(highlight.width / imageSize.width) * 100}%`,
-          height: `${(highlight.height / imageSize.height) * 100}%`,
-        }
-      : undefined
 
   return (
     <div
@@ -77,24 +64,11 @@ export function ScreenshotModal() {
         </div>
         <div className={styles.imageWrapper}>
           {dataUrl ? (
-            <div className={styles.imageStage}>
-              <img
-                src={dataUrl}
-                alt={`Screenshot of ${selectedResult.url}`}
-                className={styles.screenshot}
-                onLoad={(e) =>
-                  setImageSize({
-                    width: e.currentTarget.naturalWidth,
-                    height: e.currentTarget.naturalHeight,
-                  })
-                }
-              />
-              {highlightStyle && (
-                <div className={styles.highlightBox} style={highlightStyle}>
-                  <div className={styles.highlightLabel}>Broken Link</div>
-                </div>
-              )}
-            </div>
+            <img
+              src={dataUrl}
+              alt={`Screenshot of ${selectedResult.url}`}
+              className={styles.screenshot}
+            />
           ) : (
             <div className={styles.loading}>Loading…</div>
           )}

@@ -19,13 +19,6 @@ export interface ErrorDetails {
   isRetryable: boolean;
 }
 
-export interface ScreenshotHighlight {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
 export interface LinkCheckResult {
   sn?: number;               // sequential result number, set by the main process
   url: string;
@@ -36,7 +29,6 @@ export interface LinkCheckResult {
   errorCategory: ErrorCategory;
   errorDetails: ErrorDetails;
   screenshotPath?: string;   // set only for broken links
-  screenshotHighlight?: ScreenshotHighlight; // clipped-box coords for UI overlay
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
 }

@@ -1,7 +1,6 @@
 import { app, BrowserWindow, Rectangle } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import type { ScreenshotHighlight } from '../../shared/types'
 
 const SCREENSHOT_WIDTH = 1280
 const SCREENSHOT_HEIGHT = 800
@@ -14,7 +13,6 @@ const TARGET_LOOKUP_INTERVAL_MS = 300
 
 interface CaptureScreenshotResult {
   outputPath: string
-  highlight?: ScreenshotHighlight
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
@@ -77,29 +75,16 @@ function normalizeClip(raw: unknown): Rectangle | undefined {
   return { x, y, width, height }
 }
 
-async function writeCapture(win: BrowserWindow, outputPath: string, clip?: Rectangle, signal?: AbortSignal): Promise<void> {
+async function writeCapture(
+  win: BrowserWindow,
+  outputPath: string,
+  clip?: Rectangle,
+  signal?: AbortSignal,
+): Promise<void> {
   const image = await win.webContents.capturePage(clip)
   if (signal?.aborted) throw createAbortError()
-  fs.writeFileSync(outputPath, image.toJPEG(SCREENSHOT_QUALITY))
-}
-
-function projectHighlight(
-  highlight: Rectangle | undefined,
-  captureRect: Rectangle | undefined,
-): ScreenshotHighlight | undefined {
-  if (!highlight) return undefined
-
-  const baseX = captureRect?.x ?? 0
-  const baseY = captureRect?.y ?? 0
-  const frameW = captureRect?.width ?? SCREENSHOT_WIDTH
-  const frameH = captureRect?.height ?? SCREENSHOT_HEIGHT
-
-  const x = Math.max(0, highlight.x - baseX)
-  const y = Math.max(0, highlight.y - baseY)
-  const width = Math.max(1, Math.min(highlight.width, frameW - x))
-  const height = Math.max(1, Math.min(highlight.height, frameH - y))
-
-  return { x, y, width, height }
+  const buffer = image.toJPEG(SCREENSHOT_QUALITY)
+  fs.writeFileSync(outputPath, buffer)
 }
 
 /**
@@ -320,6 +305,17 @@ export async function captureScreenshot(
             const height = Math.min(maxHeight, Math.min(420, rect.height + padding * 2))
             if (width <= 0 || height <= 0) return null
 
+            // Inject annotation overlay into the page DOM while coordinates are fresh
+            const labelY = Math.max(0, highlight.y - 28)
+            const overlayContainer = document.createElement('div')
+            overlayContainer.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:2147483647;pointer-events:none;'
+            overlayContainer.innerHTML =
+              '<div style="position:absolute;left:' + Math.max(0, highlight.x - 10) + 'px;top:' + Math.max(0, highlight.y - 10) + 'px;width:' + (highlight.width + 20) + 'px;height:' + (highlight.height + 20) + 'px;border-radius:10px;background:rgba(239,68,68,0.35);"></div>' +
+              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + highlight.y + 'px;width:' + highlight.width + 'px;height:' + highlight.height + 'px;border-radius:6px;background:rgba(239,68,68,0.14);border:4px solid #ef4444;box-sizing:border-box;"></div>' +
+              '<div style="position:absolute;left:' + highlight.x + 'px;top:' + labelY + 'px;padding:3px 8px;border-radius:4px;background:#ef4444;font-family:sans-serif;font-size:12px;font-weight:700;color:white;letter-spacing:0.24px;line-height:14px;">Broken Link</div>'
+            document.documentElement.appendChild(overlayContainer)
+            await settleLayout()
+
             return { clip: { x, y, width, height }, highlight, coverage: best.coverage }
           })()`,
             true
@@ -336,22 +332,7 @@ export async function captureScreenshot(
       }
     }
 
-    // Inject a visual annotation overlay matching the UI so the saved image includes it.
-    if (clip && highlightViewport) {
-      try {
-        const { x: hx, y: hy, width: hw, height: hh } = highlightViewport
-        const boxCss = `position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;left:${hx}px;top:${hy}px;width:${hw}px;height:${hh}px;border:4px solid #ef4444;box-shadow:0 0 0 10px rgba(239,68,68,0.35);background:rgba(239,68,68,0.14);border-radius:6px`
-        const lblCss = `position:absolute;top:-30px;left:0;background:#ef4444;color:#fff;font:700 12px/1.2 sans-serif;padding:2px 8px;border-radius:4px;white-space:nowrap;letter-spacing:.02em`
-        await win.webContents.executeJavaScript(
-          `(function(){var ov=document.createElement('div');ov.style.cssText=${JSON.stringify(boxCss)};var lb=document.createElement('div');lb.textContent='Broken Link';lb.style.cssText=${JSON.stringify(lblCss)};ov.appendChild(lb);document.documentElement.appendChild(ov);return new Promise(function(r){setTimeout(r,50)})})()`
-        )
-      } catch {
-        // overlay injection failed; proceed with unannotated screenshot
-      }
-    }
-
     throwIfAborted(signal)
-    let usedClip = clip
     try {
       await writeCapture(win, outputPath, clip, signal)
     } catch (err) {
@@ -359,14 +340,12 @@ export async function captureScreenshot(
         throw createAbortError()
       }
       // Retry without clip when clipped capture fails or first paint wasn't ready.
-      usedClip = undefined
       throwIfAborted(signal)
       await writeCapture(win, outputPath, undefined, signal)
     }
 
     throwIfAborted(signal)
-    const highlight = projectHighlight(highlightViewport, usedClip)
-    return { outputPath, highlight }
+    return { outputPath }
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {

@@ -8,7 +8,7 @@ export default defineConfig({
       alias: {
         '@shared': resolve('src/shared')
       }
-    }
+    },
   },
   preload: {
     resolve: {

@@ -398,7 +398,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
   }
 
   if (signal.aborted) {
-    await globalLimiter.stop({ dropWaitingJobs: true })
+    // Properly clean up the limiter when cancelled
+    await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
     return
   }
 
@@ -418,5 +419,5 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
   })
 
   await Promise.allSettled(externalTasks)
-  await globalLimiter.stop({ dropWaitingJobs: true })
+  await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
 }

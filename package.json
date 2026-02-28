@@ -14,38 +14,42 @@
     "test:e2e": "playwright test",
     "lint": "tsc --noEmit"
   },
-  "keywords": ["electron", "broken-links", "link-checker"],
+  "keywords": [
+    "electron",
+    "broken-links",
+    "link-checker"
+  ],
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@tanstack/react-virtual": "^3.10.9",
+    "bottleneck": "^2.19.5",
+    "csv-parse": "^5.5.6",
+    "electron-store": "^10.0.0",
+    "exceljs": "^4.4.0",
+    "puppeteer-core": "^23.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "zustand": "^4.5.5",
-    "puppeteer-core": "^23.10.0",
-    "exceljs": "^4.4.0",
-    "csv-parse": "^5.5.6",
-    "bottleneck": "^2.19.5",
-    "@tanstack/react-virtual": "^3.10.9",
-    "electron-store": "^10.0.0"
+    "zustand": "^4.5.5"
   },
   "devDependencies": {
-    "electron": "35.7.5",
-    "electron-vite": "^5.0.0",
-    "electron-builder": "^26.8.1",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.0.0",
+    "@testing-library/user-event": "^14.5.2",
     "@types/node": "^20.17.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "typescript": "^5.6.3",
-    "vite": "^7.0.0",
     "@vitejs/plugin-react": "^5.1.0",
-    "vitest": "^4.0.0",
     "@vitest/coverage-v8": "^4.0.0",
-    "@testing-library/react": "^16.0.0",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/user-event": "^14.5.2",
+    "electron": "35.7.5",
+    "electron-builder": "^26.8.1",
+    "electron-vite": "^5.0.0",
+    "happy-dom": "^20.7.0",
     "msw": "^2.4.14",
     "playwright": "^1.49.0",
-    "happy-dom": "^20.7.0"
+    "typescript": "^5.6.3",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
   },
   "overrides": {
     "rimraf": "^4.0.0",
@@ -69,15 +73,24 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ]
     },
     "mac": {
-      "target": ["dmg", "zip"]
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
     "linux": {
-      "target": ["AppImage", "deb"]
+      "target": [
+        "AppImage",
+        "deb"
+      ]
     }
   }
 }

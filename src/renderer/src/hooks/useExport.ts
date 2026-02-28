@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
-import { useAppStore } from '../store/useAppStore'
+import { useAppStore, selectResultsForExport } from '../store/useAppStore'
 
 export function useExport() {
-  const { results, exportStatus, exportError, setExportStatus } = useAppStore()
+  const { exportStatus, exportError, setExportStatus } = useAppStore()
+  const results = useAppStore(selectResultsForExport)
 
   useEffect(() => {
     return window.electronAPI.onExportStatus((status, message) => {

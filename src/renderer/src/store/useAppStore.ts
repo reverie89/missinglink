@@ -6,6 +6,7 @@ export type ExportStatus = 'idle' | 'processing' | 'completed' | 'error'
 export type ShowFilter = 'all' | 'broken' | 'warnings' | 'ok'
 export type AppMode = 'check' | 'crawl'
 export type SortDirection = 'asc' | 'desc'
+export type OperationType = 'urlCheck' | 'crawl'
 
 interface AppState {
   // Mode
@@ -15,12 +16,17 @@ interface AppState {
   // URL input (check mode)
   urls: string[]
 
-  // Check/crawl state
+  // Check/crawl state - updated for parallel operations
   isProcessing: boolean
+  isCheckingUrls: boolean
+  isCrawlingWebsite: boolean
   progress: ProgressUpdate | null
+  urlCheckProgress: ProgressUpdate | null
+  crawlProgress: ProgressUpdate | null
 
-  // Results — failedUrls is NOT stored; it is derived via selectors below
-  results: LinkCheckResult[]
+  // Separate result arrays for each operation type
+  urlCheckResults: LinkCheckResult[]
+  crawlResults: LinkCheckResult[]
 
   // UI state
   selectedResult: LinkCheckResult | null
@@ -47,9 +53,16 @@ interface AppState {
   addUrls: (urls: string[]) => void
   removeUrl: (url: string) => void
   clearAll: () => void
+  clearUrlCheckResults: () => void
+  clearCrawlResults: () => void
   setProcessing: (val: boolean) => void
+  setIsCheckingUrls: (val: boolean) => void
+  setIsCrawlingWebsite: (val: boolean) => void
   updateProgress: (p: ProgressUpdate) => void
-  addResult: (r: LinkCheckResult) => void
+  updateUrlCheckProgress: (p: ProgressUpdate) => void
+  updateCrawlProgress: (p: ProgressUpdate) => void
+  addUrlCheckResult: (r: LinkCheckResult) => void
+  addCrawlResult: (r: LinkCheckResult) => void
   selectResult: (r: LinkCheckResult | null) => void
   setShowFilter: (f: ShowFilter) => void
   setSearchQuery: (q: string) => void
@@ -62,8 +75,13 @@ export const useAppStore = create<AppState>((set) => ({
   crawlDomain: '',
   urls: [],
   isProcessing: false,
+  isCheckingUrls: false,
+  isCrawlingWebsite: false,
   progress: null,
-  results: [],
+  urlCheckProgress: null,
+  crawlProgress: null,
+  urlCheckResults: [],
+  crawlResults: [],
   selectedResult: null,
   showFilter: 'all',
   searchQuery: '',
@@ -89,8 +107,11 @@ export const useAppStore = create<AppState>((set) => ({
     set({
       urls: [],
       crawlDomain: '',
-      results: [],
+      urlCheckResults: [],
+      crawlResults: [],
       progress: null,
+      urlCheckProgress: null,
+      crawlProgress: null,
       selectedResult: null,
       exportStatus: 'idle',
       exportError: null,
@@ -99,11 +120,22 @@ export const useAppStore = create<AppState>((set) => ({
       checkedRows: new Set<string>(),
     }),
 
+  clearUrlCheckResults: () =>
+    set({ urlCheckResults: [] }),
+
+  clearCrawlResults: () =>
+    set({ crawlResults: [] }),
+
   setProcessing: (val) => set({ isProcessing: val }),
+  setIsCheckingUrls: (val) => set({ isCheckingUrls: val }),
+  setIsCrawlingWebsite: (val) => set({ isCrawlingWebsite: val }),
 
   updateProgress: (p) => set({ progress: p }),
+  updateUrlCheckProgress: (p) => set({ urlCheckProgress: p }),
+  updateCrawlProgress: (p) => set({ crawlProgress: p }),
 
-  addResult: (r) => set((state) => ({ results: [...state.results, r] })),
+  addUrlCheckResult: (r) => set((state) => ({ urlCheckResults: [...state.urlCheckResults, r] })),
+  addCrawlResult: (r) => set((state) => ({ crawlResults: [...state.crawlResults, r] })),
 
   selectResult: (r) => set({ selectedResult: r }),
 
@@ -183,14 +215,24 @@ export const useAppStore = create<AppState>((set) => ({
 
 // ── Derived selectors (compute from results, never stored separately) ────────
 
+// Helper function to get the current results based on mode
+export const getCurrentResults = (state: AppState): LinkCheckResult[] => {
+  return state.mode === 'check' ? state.urlCheckResults : state.crawlResults
+}
+
+// Selector for export functionality - returns results based on current mode
+export const selectResultsForExport = (state: AppState): LinkCheckResult[] => {
+  return getCurrentResults(state)
+}
+
 export const selectBrokenResults = (state: AppState) =>
-  state.results.filter((r) => isBroken(r.errorCategory))
+  getCurrentResults(state).filter((r) => isBroken(r.errorCategory))
 
 export const selectWarningResults = (state: AppState) =>
-  state.results.filter((r) => isWarning(r.errorCategory))
+  getCurrentResults(state).filter((r) => isWarning(r.errorCategory))
 
 export const selectOkResults = (state: AppState) =>
-  state.results.filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
+  getCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
 
 export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
   let base: LinkCheckResult[]
@@ -198,7 +240,7 @@ export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
     case 'broken':   base = selectBrokenResults(state); break
     case 'warnings': base = selectWarningResults(state); break
     case 'ok':       base = selectOkResults(state); break
-    default:         base = state.results
+    default:         base = getCurrentResults(state)
   }
 
   if (state.searchQuery.trim()) {

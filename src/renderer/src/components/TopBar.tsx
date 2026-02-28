@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import React, { useState } from 'react'
 import { useAppStore, type AppMode } from '../store/useAppStore'
 import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
@@ -6,12 +6,29 @@ import { processUrls, validateUrl } from '../../../shared/urlValidator'
 import styles from './TopBar.module.css'
 
 export function TopBar() {
-  const { urls, addUrls, removeUrl, clearAll, isProcessing, progress, mode, setMode, crawlDomain, setCrawlDomain } = useAppStore()
+  const { 
+    urls, 
+    addUrls, 
+    removeUrl, 
+    clearAll, 
+    isProcessing, 
+    isCheckingUrls, 
+    isCrawlingWebsite, 
+    progress, 
+    urlCheckProgress, 
+    crawlProgress, 
+    mode, 
+    setMode, 
+    crawlDomain, 
+    setCrawlDomain, 
+    urlCheckResults, 
+    crawlResults 
+  } = useAppStore()
   const { startCheck, startCrawl, cancelCheck } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
 
-  function handleUrlInputSubmit(e: React.FormEvent) {
+  function handleUrlInputSubmit(e: any) {
     e.preventDefault()
     const lines = urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
     const { valid } = processUrls(lines)
@@ -22,11 +39,11 @@ export function TopBar() {
   }
 
   function handleModeSwitch(newMode: AppMode) {
-    if (isProcessing) return
+    // Remove processing restriction to allow mode switching during operations
     setMode(newMode)
   }
 
-  function handleStartCrawl(e: React.FormEvent) {
+  function handleStartCrawl(e: any) {
     e.preventDefault()
     const raw = crawlDomain.trim()
     if (!raw) return
@@ -37,11 +54,31 @@ export function TopBar() {
     startCrawl(result.url)
   }
 
-  const pct = progress
-    ? Math.round((progress.checked / Math.max(progress.total, 1)) * 100)
-    : 0
+  function handleStartCheck() {
+    if (urls.length === 0) return
+    startCheck()
+  }
+
+  function handleCancelOperation() {
+    cancelCheck()
+  }
 
   const isCrawl = mode === 'crawl'
+
+  // Calculate progress for both operations
+  const urlCheckPct = urlCheckProgress
+    ? Math.round((urlCheckProgress.checked / Math.max(urlCheckProgress.total, 1)) * 100)
+    : 0
+
+  const crawlPct = crawlProgress
+    ? Math.round((crawlProgress.checked / Math.max(crawlProgress.total, 1)) * 100)
+    : 0
+
+  // Use appropriate progress based on current mode
+  const currentProgress = isCrawl ? crawlProgress : urlCheckProgress
+  const pct = currentProgress
+    ? Math.round((currentProgress.checked / Math.max(currentProgress.total, 1)) * 100)
+    : 0
 
   return (
     <div className={styles.topBar}>
@@ -96,10 +133,21 @@ export function TopBar() {
               Start Crawl
             </button>
           ) : (
-            <button type="button" className={styles.cancelBtn} onClick={cancelCheck}>
+            <button 
+              type="button" 
+              className={styles.cancelBtn} 
+              onClick={handleCancelOperation}
+            >
               Cancel
             </button>
           )}
+          <button 
+            className={styles.clearBtn} 
+            onClick={clearAll} 
+            disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
+          >
+            Clear
+          </button>
         </form>
       )}
 
@@ -153,7 +201,10 @@ export function TopBar() {
                 Check Links
               </button>
             ) : (
-              <button className={styles.cancelBtn} onClick={cancelCheck}>
+              <button 
+                className={styles.cancelBtn} 
+                onClick={handleCancelOperation}
+              >
                 Cancel
               </button>
             )}

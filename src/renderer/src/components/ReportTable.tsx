@@ -1,6 +1,6 @@
-import { useRef } from 'react'
+import React, { useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useAppStore, selectFilteredResults, selectHeaderCheckboxState, type ShowFilter } from '../store/useAppStore'
+import { useAppStore, selectFilteredResults, selectHeaderCheckboxState, selectBrokenResults, selectWarningResults, getCurrentResults, type ShowFilter } from '../store/useAppStore'
 import { ErrorCategory, isBroken, isWarning } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import styles from './ReportTable.module.css'
@@ -171,13 +171,13 @@ export function ReportTable() {
 
   const filteredResults = useAppStore(selectFilteredResults)
 
-  const brokenCount = useAppStore((s) => s.results.filter((r) => isBroken(r.errorCategory)).length)
-  const warningCount = useAppStore((s) => s.results.filter((r) => isWarning(r.errorCategory)).length)
-  const totalCount = useAppStore((s) => s.results.length)
+  const brokenCount = useAppStore((s) => selectBrokenResults(s).length)
+  const warningCount = useAppStore((s) => selectWarningResults(s).length)
+  const totalCount = useAppStore((s) => getCurrentResults(s).length)
 
   // Keep table shape consistent between Check URLs and Crawl Site tabs.
   const showFoundOn = true
-  const hasScreenshots = useAppStore((s) => s.results.some((r) => r.screenshotPath != null))
+  const hasScreenshots = useAppStore((s) => getCurrentResults(s).some((r) => r.screenshotPath != null))
 
   const parentRef = useRef<HTMLDivElement>(null)
 
