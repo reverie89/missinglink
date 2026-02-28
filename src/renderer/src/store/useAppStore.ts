@@ -33,6 +33,14 @@ interface AppState {
   sortColumn: string | null
   sortDirection: SortDirection
 
+  // Checkbox state (for visual strikethrough, not exported)
+  checkedRows: Set<string>
+  toggleRowCheck: (url: string, checkedAt: number) => void
+  selectAllRows: () => void
+  unselectAllRows: () => void
+  toggleAllRows: () => void
+  getHeaderCheckboxState: () => 'checked' | 'unchecked' | 'indeterminate'
+
   // Actions
   setMode: (mode: AppMode) => void
   setCrawlDomain: (domain: string) => void
@@ -63,6 +71,7 @@ export const useAppStore = create<AppState>((set) => ({
   exportError: null,
   sortColumn: null,
   sortDirection: 'asc',
+  checkedRows: new Set<string>(),
 
   setMode: (mode) => set({ mode }),
 
@@ -87,6 +96,7 @@ export const useAppStore = create<AppState>((set) => ({
       exportError: null,
       sortColumn: null,
       sortDirection: 'asc',
+      checkedRows: new Set<string>(),
     }),
 
   setProcessing: (val) => set({ isProcessing: val }),
@@ -110,6 +120,65 @@ export const useAppStore = create<AppState>((set) => ({
       sortDirection:
         state.sortColumn === col && state.sortDirection === 'asc' ? 'desc' : 'asc',
     })),
+
+  toggleRowCheck: (url, checkedAt) =>
+    set((state) => {
+      const key = `${url}:${checkedAt}`
+      const newSet = new Set(state.checkedRows)
+      if (newSet.has(key)) {
+        newSet.delete(key)
+      } else {
+        newSet.add(key)
+      }
+      return { checkedRows: newSet }
+    }),
+
+  selectAllRows: () =>
+    set((state) => {
+      // Get filtered results to determine which rows are currently visible
+      const filteredResults = selectFilteredResults(state)
+      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
+      
+      const newSet = new Set(state.checkedRows)
+      filteredKeys.forEach(key => newSet.add(key))
+      return { checkedRows: newSet }
+    }),
+
+  unselectAllRows: () =>
+    set((state) => {
+      // Get filtered results to determine which rows are currently visible
+      const filteredResults = selectFilteredResults(state)
+      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
+      
+      const newSet = new Set(state.checkedRows)
+      filteredKeys.forEach(key => newSet.delete(key))
+      return { checkedRows: newSet }
+    }),
+
+  toggleAllRows: () =>
+    set((state) => {
+      // Get filtered results to determine which rows are currently visible
+      const filteredResults = selectFilteredResults(state)
+      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
+      
+      // Check if all filtered rows are currently selected
+      const allSelected = filteredKeys.every(key => state.checkedRows.has(key))
+      
+      const newSet = new Set(state.checkedRows)
+      if (allSelected) {
+        // If all are selected, unselect all filtered rows
+        filteredKeys.forEach(key => newSet.delete(key))
+      } else {
+        // If not all are selected, select all filtered rows
+        filteredKeys.forEach(key => newSet.add(key))
+      }
+      return { checkedRows: newSet }
+    }),
+
+  getHeaderCheckboxState: () => {
+    // This will be implemented as a selector outside the store
+    return 'unchecked'
+  },
 }))
 
 // ── Derived selectors (compute from results, never stored separately) ────────
@@ -158,4 +227,26 @@ export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
   }
 
   return base
+}
+
+// Header checkbox state selector
+export const selectHeaderCheckboxState = (state: AppState): 'checked' | 'unchecked' | 'indeterminate' => {
+  // Get filtered results to determine which rows are currently visible
+  const filteredResults = selectFilteredResults(state)
+  const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
+  
+  if (filteredKeys.length === 0) {
+    return 'unchecked'
+  }
+  
+  const allSelected = filteredKeys.every(key => state.checkedRows.has(key))
+  const someSelected = filteredKeys.some(key => state.checkedRows.has(key))
+  
+  if (allSelected) {
+    return 'checked'
+  } else if (someSelected) {
+    return 'indeterminate'
+  } else {
+    return 'unchecked'
+  }
 }

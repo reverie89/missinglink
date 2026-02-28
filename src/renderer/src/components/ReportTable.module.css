@@ -131,6 +131,7 @@
   white-space: nowrap;
 }
 
+.cellCheckbox   { width: 36px; flex-shrink: 0; text-align: center; }
 .cellSn         { width: 48px; flex-shrink: 0; color: #6b7280; text-align: right; }
 .cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
 .cellFoundOn    { width: 200px; flex-shrink: 0; color: #6b7280; font-size: 0.78rem; }
@@ -212,4 +213,63 @@
 
 .folderBtn:hover {
   color: #9ca3af;
+}
+
+/* Checkbox styles */
+.checkboxInput {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #3b82f6;
+  transform: translateY(1px);
+}
+
+/* Indeterminate state styling for header checkbox */
+.checkboxInput:indeterminate {
+  background-color: #3b82f6;
+  border-color: #3b82f6;
+}
+
+.checkboxInput:indeterminate::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 2px;
+  background-color: white;
+  transform: translate(-50%, -50%);
+  border-radius: 1px;
+}
+
+/* Strikethrough effect for checked rows */
+.rowChecked {
+  opacity: 0.6;
+}
+
+.rowChecked .cell:not(.cellCheckbox):not(.cellScreenshot) {
+  text-decoration: line-through;
+  color: #9ca3af;
+}
+
+.rowChecked .badgeBroken,
+.rowChecked .badgeWarning,
+.rowChecked .badgeRedirect,
+.rowChecked .badgeOk {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.rowChecked .linkBtn {
+  text-decoration: line-through;
+  color: #9ca3af;
+}
+
+.rowChecked .screenshotBtn {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rowChecked:hover {
+  background: #1f2937 !important;
 }

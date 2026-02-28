@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useAppStore, selectFilteredResults, type ShowFilter } from '../store/useAppStore'
+import { useAppStore, selectFilteredResults, selectHeaderCheckboxState, type ShowFilter } from '../store/useAppStore'
 import { ErrorCategory, isBroken, isWarning } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import styles from './ReportTable.module.css'
@@ -32,6 +32,30 @@ function SortIndicator({ col, activeCol, dir }: { col: string; activeCol: string
   return <span className={styles.sortActive}>{dir === 'asc' ? '▲' : '▼'}</span>
 }
 
+function HeaderCheckbox() {
+  const headerCheckboxState = useAppStore(selectHeaderCheckboxState)
+  const toggleAllRows = useAppStore((s) => s.toggleAllRows)
+
+  const handleHeaderCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    toggleAllRows()
+  }
+
+  return (
+    <input
+      type="checkbox"
+      className={styles.checkboxInput}
+      checked={headerCheckboxState === 'checked'}
+      ref={(input) => {
+        if (input) {
+          input.indeterminate = headerCheckboxState === 'indeterminate'
+        }
+      }}
+      onChange={handleHeaderCheckboxChange}
+      aria-label="Select all rows"
+    />
+  )
+}
+
 function ResultRow({
   result,
   style,
@@ -48,10 +72,33 @@ function ResultRow({
     : isWarning(result.errorCategory)
     ? styles.rowWarning
     : styles.rowOk
+  
+  const checkedRows = useAppStore((s) => s.checkedRows)
+  const toggleRowCheck = useAppStore((s) => s.toggleRowCheck)
+  const isRowChecked = checkedRows.has(`${result.url}:${result.checkedAt}`)
+  
+  const rowClassName = `${styles.row} ${rowClass} ${isRowChecked ? styles.rowChecked : ''}`
+
+  const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation()
+    toggleRowCheck(result.url, result.checkedAt)
+  }
+
   const crawledUrl = result.foundOnPage
 
   return (
-    <div className={`${styles.row} ${rowClass}`} style={style}>
+    <div className={rowClassName} style={style}>
+      {/* Checkbox column - leftmost */}
+      <div className={`${styles.cell} ${styles.cellCheckbox}`}>
+        <input
+          type="checkbox"
+          className={styles.checkboxInput}
+          checked={isRowChecked}
+          onChange={handleCheckboxChange}
+          aria-label={`Mark ${result.url} as checked`}
+        />
+      </div>
+
       <div className={`${styles.cell} ${styles.cellSn}`}>{result.sn ?? '—'}</div>
 
       {/* Crawled URL column is shown in both modes for consistent layout. */}
@@ -74,7 +121,16 @@ function ResultRow({
 
       {/* Found URL = the broken link (always shown) */}
       <div className={`${styles.cell} ${styles.cellUrl}`} title={result.url}>
-        {result.url}
+        <button
+          className={styles.linkBtn}
+          onClick={(e) => {
+            e.stopPropagation()
+            window.electronAPI.openExternal(result.url)
+          }}
+          title={`Open ${result.url}`}
+        >
+          {result.url}
+        </button>
       </div>
 
       <div className={`${styles.cell} ${styles.cellStatus}`}>
@@ -175,6 +231,9 @@ export function ReportTable() {
 
       {/* Column headers */}
       <div className={styles.header}>
+        <div className={`${styles.headerCell} ${styles.cellCheckbox}`}>
+          <HeaderCheckbox />
+        </div>
         <div
           className={`${styles.headerCell} ${styles.cellSn}`}
           onClick={() => toggleSort('sn')}
