@@ -13,18 +13,20 @@ import '../electron.d.ts'
  * not inside the store itself — the store owns state, this hook owns the workflow.
  */
 export function useLinkChecker() {
-  const { 
-    urls, 
-    mode, 
+  const {
+    urls,
+    mode,
     isProcessing,
-    setProcessing, 
-    updateProgress, 
-    updateUrlCheckProgress, 
-    updateCrawlProgress, 
-    addUrlCheckResult, 
-    addCrawlResult, 
-    urlCheckResults, 
-    crawlResults 
+    isCancelling,
+    setProcessing,
+    setCancelling,
+    updateProgress,
+    updateUrlCheckProgress,
+    updateCrawlProgress,
+    addUrlCheckResult,
+    addCrawlResult,
+    urlCheckResults,
+    crawlResults
   } = useAppStore()
   const unsubscribeRefs = useRef<Array<() => void>>([])
 
@@ -59,11 +61,11 @@ export function useLinkChecker() {
   }
 
   async function startCheck() {
-    // Prevent starting new operation if already processing
     if (urls.length === 0 || isProcessing) return
 
     cleanup()
     setProcessing(true)
+    setCancelling(false)
     subscribeToEvents()
 
     try {
@@ -72,16 +74,17 @@ export function useLinkChecker() {
       console.error('Check URLs error:', error)
     } finally {
       setProcessing(false)
+      setCancelling(false)
       cleanup()
     }
   }
 
   async function startCrawl(domain: string) {
-    // Prevent starting new operation if already processing
     if (!domain.trim() || isProcessing) return
 
     cleanup()
     setProcessing(true)
+    setCancelling(false)
     subscribeToEvents()
 
     try {
@@ -90,16 +93,18 @@ export function useLinkChecker() {
       console.error('Crawl site error:', error)
     } finally {
       setProcessing(false)
+      setCancelling(false)
       cleanup()
     }
   }
 
   function cancelCheck() {
-    // Improved cancellation with proper state management
     if (!isProcessing) return
-    
-    setProcessing(false)
-    cleanup()
+    // Signal cancellation visually but do NOT call setProcessing(false) or cleanup() here.
+    // The finally blocks in startCheck/startCrawl are the sole cleanup path, which prevents
+    // a race where the user starts a new operation before the old one's finally runs and
+    // that finally block kills the new operation's listeners.
+    setCancelling(true)
     window.electronAPI.cancelCheck()
   }
 
@@ -110,6 +115,7 @@ export function useLinkChecker() {
     startCheck,
     startCrawl,
     cancelCheck,
+    isCancelling,
     brokenCount: currentResults.filter((r) => isBroken(r.errorCategory)).length,
   }
 }

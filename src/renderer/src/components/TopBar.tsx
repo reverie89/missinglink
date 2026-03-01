@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useAppStore, type AppMode } from '../store/useAppStore'
 import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
@@ -24,9 +24,23 @@ export function TopBar() {
     urlCheckResults, 
     crawlResults 
   } = useAppStore()
-  const { startCheck, startCrawl, cancelCheck } = useLinkChecker()
+  const { startCheck, startCrawl, cancelCheck, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
+
+  // Handle Escape key to abort crawling
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isProcessing) {
+        cancelCheck()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isProcessing, cancelCheck])
 
   function handleUrlInputSubmit(e: any) {
     e.preventDefault()
@@ -133,16 +147,17 @@ export function TopBar() {
               Start Crawl
             </button>
           ) : (
-            <button 
-              type="button" 
-              className={styles.cancelBtn} 
+            <button
+              type="button"
+              className={styles.cancelBtn}
               onClick={handleCancelOperation}
+              disabled={isCancelling}
             >
-              Cancel
+              {isCancelling ? 'Cancelling…' : 'Cancel'}
             </button>
           )}
-          <button 
-            className={styles.clearBtn} 
+          <button
+            className={styles.clearBtn}
             onClick={clearAll} 
             disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
           >
@@ -162,6 +177,7 @@ export function TopBar() {
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 rows={2}
+                autoFocus
               />
               <button type="submit" className={styles.addBtn} disabled={!urlInput.trim()}>
                 Add
@@ -201,11 +217,12 @@ export function TopBar() {
                 Check Links
               </button>
             ) : (
-              <button 
-                className={styles.cancelBtn} 
+              <button
+                className={styles.cancelBtn}
                 onClick={handleCancelOperation}
+                disabled={isCancelling}
               >
-                Cancel
+                {isCancelling ? 'Cancelling…' : 'Cancel'}
               </button>
             )}
           </div>

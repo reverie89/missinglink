@@ -53,8 +53,12 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export function getScreenshotsDir(): string {
-  // Always use userData to ensure write permissions across platforms.
-  return path.join(app.getPath('userData'), 'screenshots')
+  if (app.isPackaged) {
+    // Place screenshots next to the executable so users can find them easily.
+    // e.g. C:\MyApps\Missing Link.exe -> C:\MyApps\screenshots\
+    return path.join(path.dirname(process.execPath), 'screenshots')
+  }
+  return path.join(app.getAppPath(), 'screenshots')
 }
 
 async function loadWithTimeout(win: BrowserWindow, targetUrl: string, signal?: AbortSignal): Promise<void> {

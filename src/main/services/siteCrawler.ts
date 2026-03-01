@@ -99,6 +99,14 @@ function buildErrorDetails(category: ErrorCategory, rawError: string): ErrorDeta
 
 // ── Fetch helpers ─────────────────────────────────────────────────────────────
 
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+  })
+}
+
 interface PageFetchResult {
   status: number | null
   statusText: string
@@ -141,7 +149,7 @@ async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Prom
 
     if (errName === 'TimeoutError' || errName === 'AbortError') {
       if (retryCount < 2) {
-        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+        await delay(RETRY_DELAY_MS, signal)
         return fetchPage(url, signal, retryCount + 1)
       }
       return { status: null, statusText: 'Timeout', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.TIMEOUT, rawError: 'Request timed out' }

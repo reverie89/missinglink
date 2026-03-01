@@ -19,6 +19,7 @@ interface AppState {
 
   // Check/crawl state - updated for parallel operations
   isProcessing: boolean
+  isCancelling: boolean
   isCheckingUrls: boolean
   isCrawlingWebsite: boolean
   progress: ProgressUpdate | null
@@ -57,6 +58,7 @@ interface AppState {
   clearUrlCheckResults: () => void
   clearCrawlResults: () => void
   setProcessing: (val: boolean) => void
+  setCancelling: (val: boolean) => void
   setIsCheckingUrls: (val: boolean) => void
   setIsCrawlingWebsite: (val: boolean) => void
   updateProgress: (p: ProgressUpdate) => void
@@ -76,6 +78,7 @@ export const useAppStore = create<AppState>((set) => ({
   crawlDomain: '',
   urls: [],
   isProcessing: false,
+  isCancelling: false,
   isCheckingUrls: false,
   isCrawlingWebsite: false,
   progress: null,
@@ -137,6 +140,7 @@ export const useAppStore = create<AppState>((set) => ({
     set({ crawlResults: [] }),
 
   setProcessing: (val) => set({ isProcessing: val }),
+  setCancelling: (val) => set({ isCancelling: val }),
   setIsCheckingUrls: (val) => set({ isCheckingUrls: val }),
   setIsCrawlingWebsite: (val) => set({ isCrawlingWebsite: val }),
 

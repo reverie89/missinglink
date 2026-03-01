@@ -83,6 +83,14 @@ function buildErrorDetails(category: ErrorCategory, rawError: string): ErrorDeta
   }
 }
 
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+  })
+}
+
 async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkCheckResult> {
   const start = Date.now()
   const checkedAt = new Date().toISOString()
@@ -107,7 +115,7 @@ async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkChe
 
       if (errName === 'TimeoutError' || errName === 'AbortError') {
         if (retryCount < 2) {
-          await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+          await delay(RETRY_DELAY_MS, signal)
           return attempt(retryCount + 1)
         }
         const category = ErrorCategory.TIMEOUT
