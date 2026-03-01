@@ -14,6 +14,7 @@ export interface ElectronAPI {
   getScreenshot: (filePath: string) => Promise<string>
   openExternal: (url: string) => Promise<void>
   openScreenshotsFolder: () => Promise<void>
+  clearScreenshots: () => Promise<void>
 
   // Event subscriptions — return an unsubscribe function
   onProgress: (callback: (data: ProgressUpdate) => void) => () => void
@@ -38,6 +39,8 @@ const api: ElectronAPI = {
   openExternal: (url) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL, url),
 
   openScreenshotsFolder: () => ipcRenderer.invoke(IpcChannels.OPEN_SCREENSHOTS_FOLDER),
+
+  clearScreenshots: () => ipcRenderer.invoke(IpcChannels.CLEAR_SCREENSHOTS),
 
   onProgress: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, data: ProgressUpdate) => callback(data)

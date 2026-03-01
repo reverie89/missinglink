@@ -201,8 +201,8 @@ async function writeCapture(
     // If both markers found, use them for precise dimensions
     if (foundImgX >= 0 && foundImgY >= 0 && foundBrX >= 0 && foundBrY >= 0) {
       // Calculate width and height from marker positions
-      const markerWidth = Math.max(1, foundBrX - foundImgX)
-      const markerHeight = Math.max(1, foundBrY - foundImgY)
+      const markerWidth = Math.max(1, foundBrX - foundImgX + 4)
+      const markerHeight = Math.max(1, foundBrY - foundImgY + 4)
       
       // Use marker dimensions if they're reasonable (not too small or too large compared to highlight)
       const reasonableWidth = markerWidth > 0 && markerWidth <= highlight.width * 1.5

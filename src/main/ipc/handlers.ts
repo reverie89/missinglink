@@ -10,6 +10,7 @@ import {
   captureScreenshot,
   closeBrowser,
   getScreenshotsDir,
+  clearAllScreenshots,
 } from '../services/screenshotService'
 import { exportToCsv } from '../services/exportService'
 
@@ -191,5 +192,10 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
   // ── OPEN_SCREENSHOTS_FOLDER ────────────────────────────────────────────────
   ipcMain.handle(IpcChannels.OPEN_SCREENSHOTS_FOLDER, () => {
     shell.openPath(getScreenshotsDir())
+  })
+
+  // ── CLEAR_SCREENSHOTS ──────────────────────────────────────────────────────
+  ipcMain.handle(IpcChannels.CLEAR_SCREENSHOTS, () => {
+    clearAllScreenshots()
   })
 }

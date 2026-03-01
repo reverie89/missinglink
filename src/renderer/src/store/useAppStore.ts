@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { LinkCheckResult, ProgressUpdate } from '../../../shared/types'
 import { isBroken, isWarning } from '../../../shared/types'
+import { IpcChannels } from '../../../shared/ipc-channels'
 
 export type ExportStatus = 'idle' | 'processing' | 'completed' | 'error'
 export type ShowFilter = 'all' | 'broken' | 'warnings' | 'ok'
@@ -103,7 +104,15 @@ export const useAppStore = create<AppState>((set) => ({
   removeUrl: (url) =>
     set((state) => ({ urls: state.urls.filter((u) => u !== url) })),
 
-  clearAll: () =>
+  clearAll: async () => {
+    // Clear all screenshots via IPC
+    try {
+      await window.electronAPI.clearScreenshots()
+    } catch (err) {
+      console.warn('Failed to clear screenshots:', err)
+    }
+    
+    // Clear store state
     set({
       urls: [],
       crawlDomain: '',
@@ -118,7 +127,8 @@ export const useAppStore = create<AppState>((set) => ({
       sortColumn: null,
       sortDirection: 'asc',
       checkedRows: new Set<string>(),
-    }),
+    })
+  },
 
   clearUrlCheckResults: () =>
     set({ urlCheckResults: [] }),

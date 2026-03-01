@@ -38,6 +38,9 @@ export const IpcChannels = {
 
   // Renderer → Main: open the screenshots folder in the OS file manager
   OPEN_SCREENSHOTS_FOLDER: 'open-screenshots-folder',
+
+  // Renderer → Main: clear all screenshots
+  CLEAR_SCREENSHOTS: 'clear-screenshots',
 } as const
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
