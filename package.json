@@ -1,5 +1,5 @@
 {
-  "name": "broken-link-report",
+  "name": "missing-link",
   "version": "1.0.0",
   "description": "Desktop application for checking websites for broken links",
   "main": "out/main/index.js",
