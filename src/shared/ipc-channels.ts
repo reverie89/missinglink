@@ -15,6 +15,9 @@ export const IpcChannels = {
   // Main → Renderer: a single URL result is ready
   CHECK_RESULT: 'check-result',
 
+  // Main → Renderer: cancellation is complete
+  CHECK_CANCELLED: 'check-cancelled',
+
   // Renderer → Main: open native file dialog to pick a CSV
   OPEN_FILE_DIALOG: 'open-file-dialog',
 

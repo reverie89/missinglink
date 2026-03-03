@@ -142,6 +142,10 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
   // Use the new cancellation system
   cancelCurrentOperation()
   closeBrowser()
+  // Emit cancellation event to frontend to reset UI state
+  if (!win.isDestroyed()) {
+    win.webContents.send(IpcChannels.CHECK_CANCELLED)
+  }
 })
 
   // ── EXPORT_RESULTS ─────────────────────────────────────────────────────────

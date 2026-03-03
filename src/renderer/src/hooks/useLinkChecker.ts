@@ -57,7 +57,11 @@ export function useLinkChecker() {
         addCrawlResult(result)
       }
     })
-    unsubscribeRefs.current = [unsubProgress, unsubResult]
+    const unsubCancelled = window.electronAPI.onCancelled(() => {
+      // Reset cancellation state when backend confirms cancellation is complete
+      setCancelling(false)
+    })
+    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubCancelled]
   }
 
   async function startCheck() {
