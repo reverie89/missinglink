@@ -13,56 +13,68 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            platform_flag: --win
-            arch_flag: --x64
+            platform: win
+            arch: x64
+            artifact_name: Missing-Link-${{ github.ref_name }}-win-x64
             artifact_glob: dist/*.exe
-            artifact_name: windows-x64
 
           - os: windows-latest
-            platform_flag: --win
-            arch_flag: --arm64
+            platform: win
+            arch: arm64
+            artifact_name: Missing-Link-${{ github.ref_name }}-win-arm64
             artifact_glob: dist/*.exe
-            artifact_name: windows-arm64
 
           - os: macos-13
-            platform_flag: --mac
-            arch_flag: --x64
+            platform: mac
+            arch: x64
+            artifact_name: Missing-Link-${{ github.ref_name }}-mac-x64
             artifact_glob: dist/*.dmg
-            artifact_name: macos-x64
 
           - os: macos-latest
-            platform_flag: --mac
-            arch_flag: --arm64
+            platform: mac
+            arch: arm64
+            artifact_name: Missing-Link-${{ github.ref_name }}-mac-arm64
             artifact_glob: dist/*.dmg
-            artifact_name: macos-arm64
 
           - os: ubuntu-latest
-            platform_flag: --linux
-            arch_flag: --x64
+            platform: linux
+            arch: x64
+            artifact_name: Missing-Link-${{ github.ref_name }}-linux-x64
             artifact_glob: dist/*.AppImage
-            artifact_name: linux-x64
 
           - os: ubuntu-latest
-            platform_flag: --linux
-            arch_flag: --arm64
+            platform: linux
+            arch: arm64
+            artifact_name: Missing-Link-${{ github.ref_name }}-linux-arm64
             artifact_glob: dist/*.AppImage
-            artifact_name: linux-arm64
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            node_modules
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
 
       - name: Install Linux build dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y rpm fakeroot dpkg
+          sudo apt-get install -y rpm fakeroot dpkg libsecret-1-dev libxss1 libgtk-3-0 libnss3 xvfb
 
       - name: Install dependencies
         run: npm ci
@@ -74,7 +86,7 @@ jobs:
         run: npm run build
 
       - name: Package (electron-builder)
-        run: npx electron-builder ${{ matrix.platform_flag }} ${{ matrix.arch_flag }} --publish never
+        run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
         env:
           # macOS code signing (optional — builder skips signing gracefully if absent)
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -86,12 +98,35 @@ jobs:
           # Windows code signing (optional)
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          # Linux code signing (optional)
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+
+      - name: Verify build artifacts
+        run: |
+          echo "Verifying build artifacts for ${{ matrix.platform }}-${{ matrix.arch }}"
+          ls -la dist/
+          if [ "${{ matrix.platform }}" = "win" ]; then
+            find dist -name "*.exe" -exec echo "Found Windows executable: {}" \;
+          elif [ "${{ matrix.platform }}" = "mac" ]; then
+            find dist -name "*.dmg" -exec echo "Found macOS DMG: {}" \;
+          elif [ "${{ matrix.platform }}" = "linux" ]; then
+            find dist -name "*.AppImage" -exec echo "Found Linux AppImage: {}" \;
+          fi
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          find . -type f -name "*.${{ matrix.platform == 'win' && 'exe' || matrix.platform == 'mac' && 'dmg' || 'AppImage' }}" -exec sha256sum {} \; > ../${{ matrix.artifact_name }}-checksums.txt
+          echo "Generated checksums for ${{ matrix.artifact_name }}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.artifact_glob }}
+          path: |
+            dist/*
+            ${{ matrix.artifact_name }}-checksums.txt
+          retention-days: 30
           if-no-files-found: error
 
   release:
@@ -107,11 +142,19 @@ jobs:
           path: artifacts/
           merge-multiple: false
 
+      - name: Verify all artifacts downloaded
+        run: |
+          echo "Checking downloaded artifacts..."
+          find artifacts/ -type f | sort
+          echo "Total files: $(find artifacts/ -type f | wc -l)"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
           files: artifacts/**/*
           fail_on_unmatched_files: true
           generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -21,6 +21,9 @@
   ],
   "author": "",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "dependencies": {
     "@tanstack/react-virtual": "^3.10.9",
     "bottleneck": "^2.19.5",
