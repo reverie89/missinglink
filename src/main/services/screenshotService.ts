@@ -255,7 +255,8 @@ export async function captureScreenshot(
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
-    },
+      audio: false,
+    } as Electron.WebPreferences,
   })
   activeScreenshotWindows.add(win)
   win.once('closed', () => activeScreenshotWindows.delete(win))
