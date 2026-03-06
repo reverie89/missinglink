@@ -248,16 +248,42 @@ export async function captureScreenshot(
   fs.mkdirSync(screenshotsDir, { recursive: true })
 
   const outputPath = path.join(screenshotsDir, `${filename}.jpg`)
+  
+  // Create a visible window for user observation
   const win = new BrowserWindow({
-    show: false,
+    show: true,
     width: SCREENSHOT_WIDTH,
     height: SCREENSHOT_HEIGHT,
+    minWidth: 800,
+    minHeight: 600,
+    backgroundColor: '#111827',
+    title: `Missing Link - Capturing: ${new URL(pageUrl).hostname}`,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
       audio: false,
     } as Electron.WebPreferences,
   })
+  
+  // Position the capture window next to the main application window
+  const mainWindows = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed())
+  if (mainWindows.length > 0) {
+    const mainWindow = mainWindows[0]
+    const mainBounds = mainWindow.getBounds()
+    win.setPosition(mainBounds.x, mainBounds.y)
+  }
+  
+  // Add interactive pause functionality - wait for Escape key before capturing
+  const waitForEscape = new Promise<void>((resolve) => {
+    const handleKey = (event: Electron.Event, input: Electron.Input) => {
+      if (input.key === 'Escape' && input.type === 'keyUp') {
+        win.webContents.removeListener('before-input-event', handleKey)
+        resolve()
+      }
+    }
+    win.webContents.on('before-input-event', handleKey)
+  })
+  
   activeScreenshotWindows.add(win)
   win.once('closed', () => activeScreenshotWindows.delete(win))
 
@@ -479,6 +505,11 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
+    
+    // Wait for user to press Escape before capturing
+    await waitForEscape
+    throwIfAborted(signal)
+    
     let annotationError: string | undefined
     try {
       ;({ annotationError } = await writeCapture(win, outputPath, clip, highlightViewport, signal))
