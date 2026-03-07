@@ -36,6 +36,7 @@ export async function exportToCsv(
     'Response Time (ms)',
     'Error Details',
     'Suggested Action',
+    'Target Element HTML',
     'Screenshot File',
     'Checked At',
   ]
@@ -52,6 +53,7 @@ export async function exportToCsv(
       r.responseTime ?? '',
       r.errorDetails.specificError,
       r.errorDetails.suggestedAction,
+      r.targetElementHtml ?? '',
       screenshotFilename(r),
       r.checkedAt,
     ]

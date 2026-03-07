@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../store/useAppStore'
+import { formatHtmlCode } from '../utils/htmlUtils'
 import styles from './ScreenshotModal.module.css'
 
 export function ScreenshotModal() {
@@ -62,11 +63,26 @@ export function ScreenshotModal() {
             ✕
           </button>
         </div>
+        
+        {/* Top Panel: Target Element */}
+        {selectedResult.targetElementHtml && (
+          <div className={styles.targetElementPanel}>
+            <div className={styles.panelHeader}>Target Element</div>
+            <div className={styles.elementCode}>
+              <pre className={styles.codeContent}>
+                {formatHtmlCode(selectedResult.targetElementHtml)}
+              </pre>
+            </div>
+          </div>
+        )}
+        
         {selectedResult.screenshotAnnotationError && (
           <div className={styles.annotationWarning}>
             Annotation failed: {selectedResult.screenshotAnnotationError}
           </div>
         )}
+        
+        {/* Center Panel: Screenshot */}
         <div className={styles.imageWrapper}>
           {dataUrl ? (
             <img
@@ -78,12 +94,42 @@ export function ScreenshotModal() {
             <div className={styles.loading}>Loading…</div>
           )}
         </div>
-        <div className={styles.footer}>
-          <span className={styles.meta}>
-            Status: {selectedResult.status ?? 'N/A'} ·{' '}
-            Error: {selectedResult.errorDetails.specificError}
-          </span>
-          <span className={styles.path}>{selectedResult.screenshotPath}</span>
+        
+        {/* Bottom Panel: Metadata */}
+        <div className={styles.metadataPanel}>
+          <div className={styles.panelHeader}>Metadata</div>
+          <div className={styles.metadataContent}>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Status:</span>
+              <span className={styles.metaValue}>
+                {selectedResult.status ?? 'N/A'}
+              </span>
+            </div>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Error:</span>
+              <span className={styles.metaValue}>
+                {selectedResult.errorDetails.specificError}
+              </span>
+            </div>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Response Time:</span>
+              <span className={styles.metaValue}>
+                {selectedResult.responseTime ? `${selectedResult.responseTime}ms` : 'N/A'}
+              </span>
+            </div>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Found On:</span>
+              <span className={styles.metaValue}>
+                {selectedResult.foundOnPage || 'Direct URL check'}
+              </span>
+            </div>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Checked At:</span>
+              <span className={styles.metaValue}>
+                {new Date(selectedResult.checkedAt).toLocaleString()}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

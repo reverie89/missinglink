@@ -65,6 +65,7 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
               if (signal.aborted) return
               result.screenshotPath = capture.outputPath
               if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
+              if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
               break
             } catch (err) {
               if (signal.aborted) return
@@ -117,6 +118,7 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
               if (signal.aborted) return
               result.screenshotPath = capture.outputPath
               if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
+              if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
               break
             } catch (err) {
               if (signal.aborted) return

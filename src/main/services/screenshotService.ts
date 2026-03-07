@@ -15,6 +15,7 @@ const TARGET_LOOKUP_INTERVAL_MS = 300
 interface CaptureScreenshotResult {
   outputPath: string
   annotationError?: string
+  targetElementHtml?: string
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
@@ -59,6 +60,91 @@ export function getScreenshotsDir(): string {
     return path.join(path.dirname(process.execPath), 'screenshots')
   }
   return path.join(app.getAppPath(), 'screenshots')
+}
+
+/**
+ * Extracts the HTML of a specific broken link element from a page's HTML content.
+ * This is done server-side before any browser operations to prevent data contamination.
+ */
+async function extractTargetElementHtml(pageUrl: string, targetUrl: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    // Fetch the page HTML
+    const response = await fetch(pageUrl, { signal })
+    const html = await response.text()
+    
+    // Enhanced URL normalization for better matching
+    const normalizeUrl = (url: string, baseUrl: string): string => {
+      try {
+        const u = new URL(url, baseUrl)
+        // Remove hash fragment
+        u.hash = ''
+        // Remove trailing slash except for root
+        if (u.pathname !== '/' && u.pathname.endsWith('/')) {
+          u.pathname = u.pathname.slice(0, -1)
+        }
+        // Normalize query parameters order (simple alphabetical sort)
+        if (u.search) {
+          const params = new URLSearchParams(u.search)
+          const sortedParams = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b))
+          u.search = sortedParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+        }
+        return u.href.toLowerCase()
+      } catch {
+        return url.toLowerCase().trim()
+      }
+    }
+    
+    // Normalize URLs for comparison
+    const normalizedTargetUrl = normalizeUrl(targetUrl, targetUrl)
+    const normalizedPageUrl = normalizeUrl(pageUrl, pageUrl)
+    
+    // Enhanced regex to handle various HTML formatting styles
+    // This pattern is more flexible with spacing, quotes, and attributes
+    const anchorRegex = /<a\s+([^>]*?)href\s*=\s*["']([^"'#\s][^"']*)["']([^>]*?)>([^<]*(?:<(?!\/a>)[^<]*)*)<\/a>/gi
+    let match: RegExpExecArray | null
+    let bestMatch: string | null = null
+    let bestMatchScore = 0
+    
+    while ((match = anchorRegex.exec(html)) !== null) {
+      const fullElement = match[0]
+      const href = match[2]
+      
+      // Normalize the href from the HTML
+      const normalizedHref = normalizeUrl(href, pageUrl)
+      
+      // Calculate match score based on different criteria
+      let matchScore = 0
+      
+      // Primary exact URL match
+      if (normalizedHref === normalizedTargetUrl) {
+        matchScore = 100
+      }
+      // Secondary match against page URL (for relative links)
+      else if (normalizedHref === normalizedPageUrl) {
+        matchScore = 50
+      }
+      // Tertiary partial URL match (contains the target path)
+      else if (normalizedTargetUrl.includes(normalizedHref) || normalizedHref.includes(normalizedTargetUrl)) {
+        matchScore = 25
+      }
+      
+      // If we have a match, check if it's better than previous matches
+      if (matchScore > bestMatchScore) {
+        bestMatch = fullElement
+        bestMatchScore = matchScore
+        
+        // If we have an exact match, we can stop searching
+        if (matchScore === 100) {
+          break
+        }
+      }
+    }
+    
+    return bestMatch
+  } catch (err) {
+    console.warn('Failed to extract target element HTML:', err)
+    return null
+  }
 }
 
 async function loadWithTimeout(win: BrowserWindow, targetUrl: string, signal?: AbortSignal): Promise<void> {
@@ -249,6 +335,19 @@ export async function captureScreenshot(
 
   const outputPath = path.join(screenshotsDir, `${filename}.jpg`)
   
+  // STEP 1: Extract HTML BEFORE browser operations to prevent data contamination
+  let targetElementHtml = ''
+  if (brokenLinkUrl) {
+    try {
+      const extractedHtml = await extractTargetElementHtml(pageUrl, brokenLinkUrl, signal)
+      if (extractedHtml) {
+        targetElementHtml = extractedHtml
+      }
+    } catch (err) {
+      console.warn('Failed to extract target element HTML:', err)
+    }
+  }
+  
   // Create a visible window for user observation
   const win = new BrowserWindow({
     show: true,
@@ -261,8 +360,7 @@ export async function captureScreenshot(
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
-      audio: false,
-    } as Electron.WebPreferences,
+    },
   })
   
   // Position the capture window next to the main application window
@@ -273,16 +371,16 @@ export async function captureScreenshot(
     win.setPosition(mainBounds.x, mainBounds.y)
   }
   
-  // Add interactive pause functionality - wait for Escape key before capturing
-  const waitForEscape = new Promise<void>((resolve) => {
-    const handleKey = (event: Electron.Event, input: Electron.Input) => {
-      if (input.key === 'Escape' && input.type === 'keyUp') {
-        win.webContents.removeListener('before-input-event', handleKey)
-        resolve()
+    // Add interactive pause functionality - wait for Escape key before capturing
+    const waitForEscape = new Promise<void>((resolve) => {
+      const handleKey = (event: any, input: { key: string; type: string }) => {
+        if (input.key === 'Escape' && input.type === 'keyUp') {
+          win.webContents.removeListener('before-input-event' as any, handleKey)
+          resolve()
+        }
       }
-    }
-    win.webContents.on('before-input-event', handleKey)
-  })
+      win.webContents.on('before-input-event' as any, handleKey)
+    })
   
   activeScreenshotWindows.add(win)
   win.once('closed', () => activeScreenshotWindows.delete(win))
@@ -488,7 +586,12 @@ export async function captureScreenshot(
             document.documentElement.appendChild(__br)
             await settleLayout()
 
-            return { clip: { x, y, width, height }, highlight, coverage: best.coverage }
+            return { 
+              clip: { x, y, width, height }, 
+              highlight, 
+              coverage: best.coverage,
+              targetElementHtml: best.link.outerHTML
+            }
           })()`,
             true
           )
@@ -523,7 +626,7 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
-    return { outputPath, annotationError }
+    return { outputPath, annotationError, targetElementHtml }
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {

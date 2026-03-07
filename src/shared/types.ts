@@ -30,6 +30,7 @@ export interface LinkCheckResult {
   errorDetails: ErrorDetails;
   screenshotPath?: string;            // set only for broken links
   screenshotAnnotationError?: string; // set when annotation drawing failed
+  targetElementHtml?: string;         // HTML code of the target element for display
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
 }
