@@ -9,11 +9,23 @@ export const IpcChannels = {
   // Renderer → Main: cancel an in-progress check
   CANCEL_CHECK: 'cancel-check',
 
+  // Renderer → Main: set paused/resumed state for processing
+  SET_PAUSED: 'set-paused',
+
+  // Renderer → Main: read persisted paused/resumed state
+  GET_PAUSED: 'get-paused',
+
   // Main → Renderer: progress update during a check
   CHECK_PROGRESS: 'check-progress',
 
   // Main → Renderer: a single URL result is ready
   CHECK_RESULT: 'check-result',
+
+  // Main → Renderer: step-by-step updates during link checking
+  CHECK_STEP_UPDATE: 'check-step-update',
+
+  // Main → Renderer: cancellation is complete
+  CHECK_CANCELLED: 'check-cancelled',
 
   // Renderer → Main: open native file dialog to pick a CSV
   OPEN_FILE_DIALOG: 'open-file-dialog',
@@ -38,6 +50,9 @@ export const IpcChannels = {
 
   // Renderer → Main: open the screenshots folder in the OS file manager
   OPEN_SCREENSHOTS_FOLDER: 'open-screenshots-folder',
+
+  // Renderer → Main: clear all screenshots
+  CLEAR_SCREENSHOTS: 'clear-screenshots',
 } as const
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

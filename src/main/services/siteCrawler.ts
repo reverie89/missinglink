@@ -1,11 +1,13 @@
 import Bottleneck from 'bottleneck'
 import {
   ErrorCategory,
+  LinkCheckStep,
   isBroken,
   isWarning,
   type ErrorDetails,
   type LinkCheckResult,
   type ProgressUpdate,
+  type StepUpdate,
 } from '../../shared/types'
 import { getRandomProfile } from '../utils/browserProfiles'
 
@@ -19,6 +21,8 @@ const PER_DOMAIN_MIN_TIME = 500
 interface CrawlCheckOptions {
   onProgress: (update: ProgressUpdate) => void
   onResult: (result: LinkCheckResult) => void | Promise<void>
+  onStepUpdate?: (step: StepUpdate) => void | Promise<void>
+  waitForResume?: () => Promise<void>
   signal: AbortSignal
 }
 
@@ -99,6 +103,14 @@ function buildErrorDetails(category: ErrorCategory, rawError: string): ErrorDeta
 
 // ── Fetch helpers ─────────────────────────────────────────────────────────────
 
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+  })
+}
+
 interface PageFetchResult {
   status: number | null
   statusText: string
@@ -141,7 +153,7 @@ async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Prom
 
     if (errName === 'TimeoutError' || errName === 'AbortError') {
       if (retryCount < 2) {
-        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+        await delay(RETRY_DELAY_MS, signal)
         return fetchPage(url, signal, retryCount + 1)
       }
       return { status: null, statusText: 'Timeout', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.TIMEOUT, rawError: 'Request timed out' }
@@ -159,8 +171,12 @@ async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Prom
   }
 }
 
-function pageResultToLinkResult(url: string, fetched: PageFetchResult, foundOnPage?: string): LinkCheckResult {
-  const checkedAt = new Date().toISOString()
+function pageResultToLinkResult(
+  url: string,
+  fetched: PageFetchResult,
+  checkedAt: string,
+  foundOnPage?: string
+): LinkCheckResult {
 
   // Network-level errors
   if (fetched.errorCategory) {
@@ -195,6 +211,36 @@ function pageResultToLinkResult(url: string, fetched: PageFetchResult, foundOnPa
 
   const category = isRedirected ? ErrorCategory.REDIRECT : ErrorCategory.OK
   return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: category, errorDetails: buildErrorDetails(category, `${status} ${statusText}`), checkedAt, foundOnPage }
+}
+
+function buildHttpCompleteStep(
+  url: string,
+  checkedAt: string,
+  fetched: PageFetchResult,
+  foundOnPage?: string
+): StepUpdate {
+  if (fetched.errorCategory) {
+    return {
+      url,
+      checkedAt,
+      foundOnPage,
+      step: LinkCheckStep.HTTP_COMPLETE,
+      status: fetched.status ?? undefined,
+      statusText: fetched.statusText,
+      errorCategory: fetched.errorCategory,
+      errorDetails: buildErrorDetails(fetched.errorCategory, fetched.rawError ?? ''),
+    }
+  }
+
+  return {
+    url,
+    checkedAt,
+    foundOnPage,
+    step: LinkCheckStep.HTTP_COMPLETE,
+    responseTime: fetched.responseTime,
+    status: fetched.status ?? undefined,
+    statusText: fetched.statusText,
+  }
 }
 
 // ── Sitemap discovery ─────────────────────────────────────────────────────────
@@ -260,7 +306,7 @@ async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promi
 // ── Main crawl function ───────────────────────────────────────────────────────
 
 export async function crawlSite(startUrl: string, options: CrawlCheckOptions): Promise<void> {
-  const { onProgress, onResult, signal } = options
+  const { onProgress, onResult, onStepUpdate, waitForResume, signal } = options
 
   let parsedStart: URL
   try {
@@ -283,6 +329,10 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   // Rate limiting
   const globalLimiter = new Bottleneck({ maxConcurrent: GLOBAL_CONCURRENCY })
+  const onAbort = () => {
+    void globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
   const domainLimiters = new Map<string, Bottleneck>()
 
   const getDomainLimiter = (domain: string): Bottleneck => {
@@ -311,6 +361,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   async function emitResult(result: LinkCheckResult) {
     if (signal.aborted) return
+    if (waitForResume) await waitForResume()
+    if (signal.aborted) return
     checked++
     if (isBroken(result.errorCategory)) brokenCount++
     else if (isWarning(result.errorCategory)) warningCount++
@@ -331,93 +383,125 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
     })
   }
 
-  // Step 1: Discover sitemap seeds
-  const normStart = normaliseUrl(startUrl)
-  let sitemapUrls: string[] = []
-  if (!signal.aborted) {
-    sitemapUrls = await discoverSitemapUrls(startHostname, signal)
-  }
-
-  if (sitemapUrls.length > 0) {
-    // Seed queue with sitemap URLs (already normalised)
-    for (const u of sitemapUrls) {
-      const norm = normaliseUrl(u)
-      if (!checked_urls.has(norm)) {
-        checked_urls.add(norm)
-        crawlQueue.push({ url: norm })
-      }
+  try {
+    // Step 1: Discover sitemap seeds
+    const normStart = normaliseUrl(startUrl)
+    let sitemapUrls: string[] = []
+    if (waitForResume) await waitForResume()
+    if (!signal.aborted) {
+      sitemapUrls = await discoverSitemapUrls(startHostname, signal)
     }
-  } else {
-    // No sitemap — start from root
-    checked_urls.add(normStart)
-    crawlQueue.push({ url: normStart })
-  }
 
-  // Step 2: BFS crawl
-  while (crawlQueue.length > 0 && !signal.aborted && pagesCrawled < MAX_CRAWL_PAGES) {
-    const nextPage = crawlQueue.shift()!
-    const { url: pageUrl, foundOnPage } = nextPage
-    if (crawled.has(pageUrl)) continue
-    crawled.add(pageUrl)
-    pagesCrawled++
-
-    const fetched = await getDomainLimiter(startHostname).schedule(async () => {
-      if (signal.aborted) return null
-      return fetchPage(pageUrl, signal)
-    })
-
-    if (!fetched || signal.aborted) break
-
-    const result = pageResultToLinkResult(pageUrl, fetched, foundOnPage)
-    await emitResult(result)
-    if (signal.aborted) break
-    emitProgress(pageUrl)
-
-    if (!fetched.html) continue
-
-    // Extract links from the page
-    const links = extractLinks(fetched.html, fetched.finalUrl || pageUrl)
-
-    for (const link of links) {
-      if (checked_urls.has(link)) continue
-      checked_urls.add(link)
-
-      try {
-        const linkHostname = new URL(link).hostname
-        if (linkHostname === startHostname) {
-          // Internal — add to crawl queue
-          crawlQueue.push({ url: link, foundOnPage: pageUrl })
-        } else {
-          // External — check status only
-          externalQueue.push({ url: link, foundOnPage: pageUrl })
+    if (sitemapUrls.length > 0) {
+      // Seed queue with sitemap URLs (already normalised)
+      for (const u of sitemapUrls) {
+        const norm = normaliseUrl(u)
+        if (!checked_urls.has(norm)) {
+          checked_urls.add(norm)
+          crawlQueue.push({ url: norm })
         }
-      } catch {
-        // skip unparseable URLs
+      }
+    } else {
+      // No sitemap — start from root
+      checked_urls.add(normStart)
+      crawlQueue.push({ url: normStart })
+    }
+
+    // Step 2: BFS crawl
+    while (crawlQueue.length > 0 && !signal.aborted && pagesCrawled < MAX_CRAWL_PAGES) {
+      const nextPage = crawlQueue.shift()!
+      const { url: pageUrl, foundOnPage } = nextPage
+      if (crawled.has(pageUrl)) continue
+      if (waitForResume) await waitForResume()
+      if (signal.aborted) break
+      crawled.add(pageUrl)
+      pagesCrawled++
+      const checkedAt = new Date().toISOString()
+
+      if (onStepUpdate) {
+        await onStepUpdate({
+          url: pageUrl,
+          checkedAt,
+          foundOnPage,
+          step: LinkCheckStep.HTTP_REQUEST,
+        })
+      }
+
+      const fetched = await getDomainLimiter(startHostname).schedule(async () => {
+        if (signal.aborted) return null
+        return fetchPage(pageUrl, signal)
+      })
+
+      if (!fetched || signal.aborted) break
+
+      if (onStepUpdate) {
+        await onStepUpdate(buildHttpCompleteStep(pageUrl, checkedAt, fetched, foundOnPage))
+      }
+
+      const result = pageResultToLinkResult(pageUrl, fetched, checkedAt, foundOnPage)
+      await emitResult(result)
+      if (signal.aborted) break
+      emitProgress(pageUrl)
+
+      if (!fetched.html) continue
+
+      // Extract links from the page
+      const links = extractLinks(fetched.html, fetched.finalUrl || pageUrl)
+
+      for (const link of links) {
+        if (checked_urls.has(link)) continue
+        checked_urls.add(link)
+
+        try {
+          const linkHostname = new URL(link).hostname
+          if (linkHostname === startHostname) {
+            // Internal — add to crawl queue
+            crawlQueue.push({ url: link, foundOnPage: pageUrl })
+          } else {
+            // External — check status only
+            externalQueue.push({ url: link, foundOnPage: pageUrl })
+          }
+        } catch {
+          // skip unparseable URLs
+        }
       }
     }
-  }
 
-  if (signal.aborted) {
-    // Properly clean up the limiter when cancelled
-    await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    return
-  }
+    if (signal.aborted) return
 
-  // Step 3: Check all external links concurrently
-  const externalTasks = externalQueue.map(({ url, foundOnPage }) => {
-    const domain = extractDomain(url)
-    return getDomainLimiter(domain).schedule(async () => {
-      if (signal.aborted) return
+    // Step 3: Check all external links concurrently
+    const externalTasks = externalQueue.map(({ url, foundOnPage }) => {
+      const domain = extractDomain(url)
+      return getDomainLimiter(domain).schedule(async () => {
+        if (signal.aborted) return
+        const checkedAt = new Date().toISOString()
+        if (waitForResume) await waitForResume()
+        if (signal.aborted) return
 
-      const fetched = await fetchPage(url, signal)
-      if (signal.aborted) return
-      const result = pageResultToLinkResult(url, fetched, foundOnPage)
-      await emitResult(result)
-      if (signal.aborted) return
-      emitProgress(url)
+        if (onStepUpdate) {
+          await onStepUpdate({
+            url,
+            checkedAt,
+            foundOnPage,
+            step: LinkCheckStep.HTTP_REQUEST,
+          })
+        }
+
+        const fetched = await fetchPage(url, signal)
+        if (signal.aborted) return
+        if (onStepUpdate) {
+          await onStepUpdate(buildHttpCompleteStep(url, checkedAt, fetched, foundOnPage))
+        }
+        const result = pageResultToLinkResult(url, fetched, checkedAt, foundOnPage)
+        await emitResult(result)
+        if (signal.aborted) return
+        emitProgress(url)
+      })
     })
-  })
 
-  await Promise.allSettled(externalTasks)
-  await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    await Promise.allSettled(externalTasks)
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
 }

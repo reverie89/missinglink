@@ -1,5 +1,5 @@
 {
-  "name": "broken-link-report",
+  "name": "missing-link",
   "version": "1.0.0",
   "description": "Desktop application for checking websites for broken links",
   "main": "out/main/index.js",
@@ -15,18 +15,20 @@
     "lint": "tsc --noEmit"
   },
   "keywords": [
-    "electron",
     "broken-links",
+    "dead-links",
     "link-checker"
   ],
   "author": "",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "dependencies": {
     "@tanstack/react-virtual": "^3.10.9",
     "bottleneck": "^2.19.5",
     "csv-parse": "^5.5.6",
     "electron-store": "^10.0.0",
-    "exceljs": "^4.4.0",
     "jimp": "^0.22.10",
     "puppeteer-core": "^23.10.0",
     "react": "^18.3.1",

@@ -11,10 +11,12 @@ const CLEANUP_AGE_DAYS = 30
 const CLIP_PADDING = 80
 const TARGET_LOOKUP_RETRIES = 12
 const TARGET_LOOKUP_INTERVAL_MS = 300
+let resolvedPackagedScreenshotsDir: string | null = null
 
 interface CaptureScreenshotResult {
   outputPath: string
   annotationError?: string
+  targetElementHtml?: string
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
@@ -53,8 +55,135 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export function getScreenshotsDir(): string {
-  // Always use userData to ensure write permissions across platforms.
-  return path.join(app.getPath('userData'), 'screenshots')
+  if (!app.isPackaged) {
+    return path.join(app.getAppPath(), 'screenshots')
+  }
+
+  if (resolvedPackagedScreenshotsDir) {
+    return resolvedPackagedScreenshotsDir
+  }
+
+  const preferredDir = path.join(path.dirname(process.execPath), 'screenshots')
+  if (ensureDirectoryWritable(preferredDir)) {
+    resolvedPackagedScreenshotsDir = preferredDir
+    return preferredDir
+  }
+
+  const fallbackDir = path.join(app.getPath('userData'), 'screenshots')
+  if (ensureDirectoryWritable(fallbackDir)) {
+    console.warn('[screenshotService] EXE screenshots directory is not writable, falling back to userData.', {
+      execPath: process.execPath,
+      preferredDir,
+      fallbackDir,
+    })
+    resolvedPackagedScreenshotsDir = fallbackDir
+    return fallbackDir
+  }
+
+  console.warn('[screenshotService] Neither EXE nor userData screenshots directory is writable.', {
+    execPath: process.execPath,
+    preferredDir,
+    fallbackDir,
+  })
+  resolvedPackagedScreenshotsDir = fallbackDir
+  return fallbackDir
+}
+
+function ensureDirectoryWritable(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true })
+    const probePath = path.join(dirPath, `.write-test-${process.pid}-${Date.now()}`)
+    fs.writeFileSync(probePath, 'ok')
+    fs.unlinkSync(probePath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Extracts the HTML of a specific broken link element from a page's HTML content.
+ * This is done server-side before any browser operations to prevent data contamination.
+ */
+async function extractTargetElementHtml(pageUrl: string, targetUrl: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    // Fetch the page HTML
+    const response = await fetch(pageUrl, { signal })
+    const html = await response.text()
+    
+    // Enhanced URL normalization for better matching
+    const normalizeUrl = (url: string, baseUrl: string): string => {
+      try {
+        const u = new URL(url, baseUrl)
+        // Remove hash fragment
+        u.hash = ''
+        // Remove trailing slash except for root
+        if (u.pathname !== '/' && u.pathname.endsWith('/')) {
+          u.pathname = u.pathname.slice(0, -1)
+        }
+        // Normalize query parameters order (simple alphabetical sort)
+        if (u.search) {
+          const params = new URLSearchParams(u.search)
+          const sortedParams = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b))
+          u.search = sortedParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+        }
+        return u.href.toLowerCase()
+      } catch {
+        return url.toLowerCase().trim()
+      }
+    }
+    
+    // Normalize URLs for comparison
+    const normalizedTargetUrl = normalizeUrl(targetUrl, targetUrl)
+    const normalizedPageUrl = normalizeUrl(pageUrl, pageUrl)
+    
+    // Enhanced regex to handle various HTML formatting styles
+    // This pattern is more flexible with spacing, quotes, and attributes
+    const anchorRegex = /<a\s+([^>]*?)href\s*=\s*["']([^"'#\s][^"']*)["']([^>]*?)>([^<]*(?:<(?!\/a>)[^<]*)*)<\/a>/gi
+    let match: RegExpExecArray | null
+    let bestMatch: string | null = null
+    let bestMatchScore = 0
+    
+    while ((match = anchorRegex.exec(html)) !== null) {
+      const fullElement = match[0]
+      const href = match[2]
+      
+      // Normalize the href from the HTML
+      const normalizedHref = normalizeUrl(href, pageUrl)
+      
+      // Calculate match score based on different criteria
+      let matchScore = 0
+      
+      // Primary exact URL match
+      if (normalizedHref === normalizedTargetUrl) {
+        matchScore = 100
+      }
+      // Secondary match against page URL (for relative links)
+      else if (normalizedHref === normalizedPageUrl) {
+        matchScore = 50
+      }
+      // Tertiary partial URL match (contains the target path)
+      else if (normalizedTargetUrl.includes(normalizedHref) || normalizedHref.includes(normalizedTargetUrl)) {
+        matchScore = 25
+      }
+      
+      // If we have a match, check if it's better than previous matches
+      if (matchScore > bestMatchScore) {
+        bestMatch = fullElement
+        bestMatchScore = matchScore
+        
+        // If we have an exact match, we can stop searching
+        if (matchScore === 100) {
+          break
+        }
+      }
+    }
+    
+    return bestMatch
+  } catch (err) {
+    console.warn('Failed to extract target element HTML:', err)
+    return null
+  }
 }
 
 async function loadWithTimeout(win: BrowserWindow, targetUrl: string, signal?: AbortSignal): Promise<void> {
@@ -79,34 +208,33 @@ function normalizeClip(raw: unknown): Rectangle | undefined {
 
 async function annotateHighlight(
   jpegBuffer: Buffer,
-  highlight: Rectangle,
-  clip: Rectangle,
+  imgX: number,
+  imgY: number,
+  w: number,
+  h: number,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
-  const imgX = Math.max(0, highlight.x - clip.x)
-  const imgY = Math.max(0, highlight.y - clip.y)
-  const w = highlight.width
-  const h = highlight.height
-
+  throwIfAborted(signal)
   const image = await Jimp.read(jpegBuffer)
   const red = 0xef4444ff   // #ef4444 fully opaque for border
   const redFill = 0xef444426  // ~15% alpha fill
   const redGlow = 0xef444459  // ~35% alpha glow
 
-  // Outer glow rect (10px outset)
-  drawFilledRect(image, Math.max(0, imgX - 10), Math.max(0, imgY - 10), w + 20, h + 20, redGlow)
+  // Outer glow rect (10px outset left/right/bottom only; no upward bleed)
+  drawFilledRect(image, Math.max(0, imgX - 10), imgY, w + 20, h + 10, redGlow, signal)
   // Inner fill
-  drawFilledRect(image, imgX, imgY, w, h, redFill)
+  drawFilledRect(image, imgX, imgY, w, h, redFill, signal)
   // 4px border
-  drawBorderRect(image, imgX, imgY, w, h, red, 4)
+  drawBorderRect(image, imgX, imgY, w, h, red, 4, signal)
 
-  // "Broken Link" label background
-  const labelY = Math.max(0, imgY - 26)
-  drawFilledRect(image, imgX, labelY, 100, 22, red)
+  // "Broken Link" label background — anchored to top of highlight box
+  const labelY = imgY
+  drawFilledRect(image, imgX, labelY - 19, 100, 22, red, signal)
 
   // Text via built-in jimp font — non-fatal: box/border are the critical annotation
   try {
     const font = await Jimp.loadFont(Jimp.FONT_SANS_16_WHITE)
-    image.print(font, imgX + 4, labelY + 3, 'Broken Link')
+    image.print(font, imgX + 4, labelY - 20, 'Broken Link')
   } catch {
     // label text optional; box and border are already drawn
   }
@@ -114,9 +242,18 @@ async function annotateHighlight(
   return image.getBufferAsync(Jimp.MIME_JPEG)
 }
 
-function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number, color: number): void {
+function drawFilledRect(
+  image: Jimp,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  signal?: AbortSignal
+): void {
   const { width, height } = image.bitmap
   for (let py = y; py < Math.min(y + h, height); py++) {
+    if (py % 8 === 0) throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       // Alpha blend onto existing pixel
       const src = Jimp.intToRGBA(color)
@@ -133,9 +270,19 @@ function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number,
   }
 }
 
-function drawBorderRect(image: Jimp, x: number, y: number, w: number, h: number, color: number, thickness: number): void {
+function drawBorderRect(
+  image: Jimp,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  thickness: number,
+  signal?: AbortSignal
+): void {
   const { width, height } = image.bitmap
   for (let t = 0; t < thickness; t++) {
+    throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       if (y + t < height) image.setPixelColor(color, px, y + t)
       if (y + h - 1 - t >= 0 && y + h - 1 - t < height) image.setPixelColor(color, px, y + h - 1 - t)
@@ -154,14 +301,77 @@ async function writeCapture(
   highlight?: Rectangle,
   signal?: AbortSignal,
 ): Promise<{ annotationError?: string }> {
-  const image = await win.webContents.capturePage(clip)
+  const nativeImg = await win.webContents.capturePage(clip)
   if (signal?.aborted) throw createAbortError()
-  let buffer = image.toJPEG(SCREENSHOT_QUALITY)
+
+  // Scan raw BGRA bitmap for the magenta (#FF00FF) and cyan (#00FFFF) markers injected by JS before capture.
+  // Must happen before toJPEG() — JPEG DCT compression would corrupt single-pixel colors.
+  let foundImgX = -1
+  let foundImgY = -1
+  let foundBrX = -1
+  let foundBrY = -1
+  if (highlight && clip) {
+    const raw = nativeImg.toBitmap()  // BGRA, stride = width * 4
+    const { width: imgW, height: imgH } = nativeImg.getSize()
+    
+    // Find magenta marker (top-left) - BGRA layout: [B, G, R, A] — magenta = B≈255, G≈0, R≈255
+    outerMagenta: for (let py = 0; py < imgH; py++) {
+      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
+      for (let px = 0; px < imgW; px++) {
+        const i = (py * imgW + px) * 4
+        if (raw[i] > 200 && raw[i + 1] < 30 && raw[i + 2] > 200) {
+          foundImgX = px
+          foundImgY = py
+          break outerMagenta
+        }
+      }
+    }
+    
+    // Find cyan marker (bottom-right) - BGRA layout: [B, G, R, A] — cyan = B≈255, G≈255, R≈0
+    outerCyan: for (let py = 0; py < imgH; py++) {
+      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
+      for (let px = 0; px < imgW; px++) {
+        const i = (py * imgW + px) * 4
+        if (raw[i] > 200 && raw[i + 1] > 200 && raw[i + 2] < 30) {
+          foundBrX = px
+          foundBrY = py
+          break outerCyan
+        }
+      }
+    }
+  }
+
+  let buffer = nativeImg.toJPEG(SCREENSHOT_QUALITY)
   let annotationError: string | undefined
   if (highlight && clip) {
+    // Use dual markers for precise positioning and dimensions when both are found
+    let imgX = foundImgX >= 0 ? foundImgX : Math.max(0, highlight.x - clip.x)
+    let imgY = foundImgY >= 0 ? foundImgY : Math.max(0, highlight.y - clip.y)
+    let w = highlight.width
+    let h = highlight.height
+    
+    // If both markers found, use them for precise dimensions
+    if (foundImgX >= 0 && foundImgY >= 0 && foundBrX >= 0 && foundBrY >= 0) {
+      // Calculate width and height from marker positions
+      const markerWidth = Math.max(1, foundBrX - foundImgX + 4)
+      const markerHeight = Math.max(1, foundBrY - foundImgY + 4)
+      
+      // Use marker dimensions if they're reasonable (not too small or too large compared to highlight)
+      const reasonableWidth = markerWidth > 0 && markerWidth <= highlight.width * 1.5
+      const reasonableHeight = markerHeight > 0 && markerHeight <= highlight.height * 1.5
+      
+      if (reasonableWidth && reasonableHeight) {
+        w = markerWidth
+        h = markerHeight
+      }
+    }
+    
     try {
-      buffer = await annotateHighlight(buffer, highlight, clip)
+      buffer = await annotateHighlight(buffer, imgX, imgY, w, h, signal)
     } catch (err) {
+      if (signal?.aborted || (err as Error).name === 'AbortError') {
+        throw createAbortError()
+      }
       annotationError = (err as Error).message ?? String(err)
     }
   }
@@ -189,16 +399,34 @@ export async function captureScreenshot(
   fs.mkdirSync(screenshotsDir, { recursive: true })
 
   const outputPath = path.join(screenshotsDir, `${filename}.jpg`)
+  
+  // STEP 1: Extract HTML BEFORE browser operations to prevent data contamination
+  let targetElementHtml = ''
+  if (brokenLinkUrl) {
+    try {
+      const extractedHtml = await extractTargetElementHtml(pageUrl, brokenLinkUrl, signal)
+      if (extractedHtml) {
+        targetElementHtml = extractedHtml
+      }
+    } catch (err) {
+      console.warn('Failed to extract target element HTML:', err)
+    }
+  }
+  
+  // Create a visible window for user observation
   const win = new BrowserWindow({
     show: false,
     width: SCREENSHOT_WIDTH,
     height: SCREENSHOT_HEIGHT,
+    minWidth: 800,
+    minHeight: 600,
+    backgroundColor: '#111827',
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
-      deviceScaleFactor: 1,
     },
   })
+  
   activeScreenshotWindows.add(win)
   win.once('closed', () => activeScreenshotWindows.delete(win))
 
@@ -387,7 +615,28 @@ export async function captureScreenshot(
             const height = Math.min(maxHeight, Math.min(420, rect.height + padding * 2))
             if (width <= 0 || height <= 0) return null
 
-            return { clip: { x, y, width, height }, highlight, coverage: best.coverage }
+            // Inject magenta 4×4 marker at the element's top-left (position:fixed so no
+            // layout shift). capturePage will capture it as ground-truth pixel coordinates.
+            document.getElementById('__ml_marker__')?.remove()
+            const __m = document.createElement('div')
+            __m.id = '__ml_marker__'
+            __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:#FF00FF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+            document.documentElement.appendChild(__m)
+
+            // Inject cyan 4×4 marker at the element's bottom-right to determine dimensions.
+            document.getElementById('__ml_marker_br__')?.remove()
+            const __br = document.createElement('div')
+            __br.id = '__ml_marker_br__'
+            __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:#00FFFF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+            document.documentElement.appendChild(__br)
+            await settleLayout()
+
+            return { 
+              clip: { x, y, width, height }, 
+              highlight, 
+              coverage: best.coverage,
+              targetElementHtml: best.link.outerHTML
+            }
           })()`,
             true
           )
@@ -404,6 +653,7 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
+
     let annotationError: string | undefined
     try {
       ;({ annotationError } = await writeCapture(win, outputPath, clip, highlightViewport, signal))
@@ -417,7 +667,7 @@ export async function captureScreenshot(
     }
 
     throwIfAborted(signal)
-    return { outputPath, annotationError }
+    return { outputPath, annotationError, targetElementHtml }
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {
@@ -439,8 +689,26 @@ export async function closeBrowser(): Promise<void> {
 }
 
 /**
+ * Delete all screenshot files.
+ * Called on app startup and when Clear button is used.
+ */
+export function clearAllScreenshots(): void {
+  const screenshotsDir = getScreenshotsDir()
+  if (!fs.existsSync(screenshotsDir)) return
+
+  for (const file of fs.readdirSync(screenshotsDir)) {
+    const filePath = path.join(screenshotsDir, file)
+    try {
+      fs.unlinkSync(filePath)
+    } catch {
+      // ignore files we can't delete
+    }
+  }
+}
+
+/**
  * Delete screenshot files older than CLEANUP_AGE_DAYS.
- * Called on app startup.
+ * Called on app startup (legacy function for backward compatibility).
  */
 export function cleanupOldScreenshots(): void {
   const screenshotsDir = getScreenshotsDir()

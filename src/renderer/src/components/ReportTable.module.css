@@ -19,6 +19,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   padding: 8px 12px;
   background: #1e1e2e;
   border-bottom: 1px solid #2e2e45;
@@ -42,6 +43,33 @@
 .filterButtons {
   display: flex;
   gap: 4px;
+}
+
+.tableActions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.tableActionBtn {
+  padding: 4px 10px;
+  background: #111827;
+  color: #9ca3af;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.tableActionBtn:hover:not(:disabled) {
+  background: #1f2937;
+  color: #c9d1e0;
+}
+
+.tableActionBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .filterBtn {
@@ -123,6 +151,19 @@
 .rowWarning  { background: rgba(251, 191, 36, 0.06); }
 .rowOk       { background: transparent; }
 
+.groupRow {
+  background: rgba(148, 163, 184, 0.04);
+  border-bottom-color: #223044;
+}
+
+.groupRow:hover {
+  background: rgba(148, 163, 184, 0.11) !important;
+}
+
+.childRow {
+  border-bottom-color: #1a2434;
+}
+
 .cell {
   padding: 0 6px;
   font-size: 0.82rem;
@@ -136,13 +177,93 @@
 .cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
 .cellFoundOn    { width: 200px; flex-shrink: 0; color: #6b7280; font-size: 0.78rem; }
 .cellStatus     { width: 120px; flex-shrink: 0; }
+.statusContainer { display: flex; flex-direction: column; }
 .cellTime       { width: 80px; flex-shrink: 0; color: #6b7280; text-align: right; }
 .cellScreenshot { width: 90px; flex-shrink: 0; text-align: center; }
+.cellTimestamp  { width: 110px; flex-shrink: 0; color: #6b7280; text-align: right; font-family: monospace; }
 
 .badgeBroken  { color: #f87171; font-size: 0.8rem; }
 .badgeWarning { color: #fbbf24; font-size: 0.8rem; }
 .badgeRedirect{ color: #60a5fa; font-size: 0.8rem; }
 .badgeOk      { color: #34d399; font-size: 0.8rem; }
+.badgePending { color: #9ca3af; font-size: 0.8rem; }
+
+.groupPageCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pageCellContent,
+.linkCellContent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.expandBtn {
+  width: 18px;
+  height: 18px;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  background: #111827;
+  color: #9ca3af;
+  font-size: 0.65rem;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.expandBtn:hover {
+  color: #d1d5db;
+  border-color: #4b5563;
+  background: #1f2937;
+}
+
+.groupLabel {
+  color: #d1d5db;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.groupSummary {
+  color: #9ca3af;
+}
+
+.groupStatusSummary {
+  display: flex;
+  gap: 8px;
+  font-size: 0.74rem;
+}
+
+.groupStatOk {
+  color: #34d399;
+}
+
+.groupStatWarning {
+  color: #fbbf24;
+}
+
+.groupStatBroken {
+  color: #f87171;
+}
+
+.childFoundOn {
+  padding-left: 12px;
+  color: #6b7280;
+}
+
+.childLinkCell {
+  padding-left: 2px;
+}
 
 .screenshotBtn {
   background: #1f2937;
@@ -160,6 +281,10 @@
 .screenshotBtn:hover {
   background: #374151;
   border-color: #4b5563;
+}
+
+.screenshotFailed {
+  color: #f87171;
 }
 
 .footer {
@@ -195,10 +320,20 @@
   white-space: nowrap;
   max-width: 100%;
   display: block;
+  flex: 1;
+  min-width: 0;
 }
 
 .linkBtn:hover {
   text-decoration: underline;
+}
+
+.tableCopyBtn {
+  color: #6b7280;
+}
+
+.tableCopyBtn:hover {
+  color: #d1d5db;
 }
 
 .folderBtn {
@@ -242,34 +377,22 @@
   border-radius: 1px;
 }
 
-/* Strikethrough effect for checked rows */
 .rowChecked {
-  opacity: 0.6;
+  background: rgba(59, 130, 246, 0.24) !important;
 }
 
-.rowChecked .cell:not(.cellCheckbox):not(.cellScreenshot) {
-  text-decoration: line-through;
-  color: #9ca3af;
+.groupRowPartial {
+  background: rgba(59, 130, 246, 0.14) !important;
 }
 
-.rowChecked .badgeBroken,
-.rowChecked .badgeWarning,
-.rowChecked .badgeRedirect,
-.rowChecked .badgeOk {
-  text-decoration: line-through;
-  opacity: 0.7;
+.groupRowChecked {
+  background: rgba(59, 130, 246, 0.24) !important;
 }
 
-.rowChecked .linkBtn {
-  text-decoration: line-through;
-  color: #9ca3af;
+.rowBroken.rowChecked {
+  background: rgba(59, 130, 246, 0.28) !important;
 }
 
-.rowChecked .screenshotBtn {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.rowChecked:hover {
-  background: #1f2937 !important;
+.rowWarning.rowChecked {
+  background: rgba(59, 130, 246, 0.26) !important;
 }

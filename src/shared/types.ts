@@ -12,6 +12,15 @@ export enum ErrorCategory {
   INVALID_URL   = 'INVALID_URL',  // malformed URL — BROKEN
 }
 
+export enum LinkCheckStep {
+  STARTED = 'STARTED',
+  HTTP_REQUEST = 'HTTP_REQUEST',
+  HTTP_COMPLETE = 'HTTP_COMPLETE',
+  SCREENSHOT_START = 'SCREENSHOT_START',
+  SCREENSHOT_COMPLETE = 'SCREENSHOT_COMPLETE',
+  COMPLETE = 'COMPLETE',
+}
+
 export interface ErrorDetails {
   specificError: string;    // e.g. "404 Not Found", "ECONNREFUSED", "ERR_CERT_AUTHORITY_INVALID"
   description: string;      // human-readable explanation
@@ -30,8 +39,12 @@ export interface LinkCheckResult {
   errorDetails: ErrorDetails;
   screenshotPath?: string;            // set only for broken links
   screenshotAnnotationError?: string; // set when annotation drawing failed
+  screenshotCaptureError?: string;    // set when screenshot capture fails completely
+  targetElementHtml?: string;         // HTML code of the target element for display
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
+  currentStep?: LinkCheckStep; // current step in the checking process
+  stepStartTime?: number;    // timestamp when current step started
 }
 
 export interface ProgressUpdate {
@@ -43,6 +56,23 @@ export interface ProgressUpdate {
   // Crawl mode extras (undefined in check mode)
   pagesCrawled?: number;
   pagesDiscovered?: number;
+}
+
+export interface StepUpdate {
+  url: string;
+  checkedAt?: string;
+  foundOnPage?: string;
+  sn?: number;
+  step: LinkCheckStep;
+  responseTime?: number;
+  status?: number;
+  statusText?: string;
+  errorCategory?: ErrorCategory;
+  errorDetails?: ErrorDetails;
+  screenshotPath?: string;
+  screenshotAnnotationError?: string;
+  screenshotCaptureError?: string;
+  targetElementHtml?: string;
 }
 
 export const BROKEN_CATEGORIES = new Set<ErrorCategory>([

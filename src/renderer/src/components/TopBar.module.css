@@ -247,6 +247,20 @@
   background: #b91c1c;
 }
 
+.pauseBtn {
+  padding: 8px 20px;
+  background: #d97706;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.pauseBtn:hover:not(:disabled) {
+  background: #b45309;
+}
+
 .exportBtn {
   padding: 6px 14px;
   background: #059669;
@@ -318,4 +332,11 @@
 
 .warningCount {
   color: #fbbf24;
+}
+
+.inlineError {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #fca5a5;
+  -webkit-app-region: no-drag;
 }

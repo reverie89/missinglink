@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { isBroken } from '../../../shared/types'
-import type { LinkCheckResult, ProgressUpdate } from '../../../shared/types'
+import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../../shared/types'
 import '../electron.d.ts'
 
 /**
@@ -13,18 +13,23 @@ import '../electron.d.ts'
  * not inside the store itself — the store owns state, this hook owns the workflow.
  */
 export function useLinkChecker() {
-  const { 
-    urls, 
-    mode, 
+  const {
+    urls,
+    mode,
     isProcessing,
-    setProcessing, 
-    updateProgress, 
-    updateUrlCheckProgress, 
-    updateCrawlProgress, 
-    addUrlCheckResult, 
-    addCrawlResult, 
-    urlCheckResults, 
-    crawlResults 
+    isCancelling,
+    isPaused,
+    setProcessing,
+    setCancelling,
+    setPaused: setPausedState,
+    updateProgress,
+    updateUrlCheckProgress,
+    updateCrawlProgress,
+    addUrlCheckResult,
+    addCrawlResult,
+    urlCheckResults,
+    crawlResults,
+    updateStepProgress
   } = useAppStore()
   const unsubscribeRefs = useRef<Array<() => void>>([])
 
@@ -36,6 +41,13 @@ export function useLinkChecker() {
   useEffect(() => {
     return cleanup
   }, [])
+
+  useEffect(() => {
+    window.electronAPI
+      .getPaused()
+      .then((paused) => setPausedState(paused))
+      .catch((error) => console.warn('Failed to load paused state:', error))
+  }, [setPausedState])
 
   function subscribeToEvents() {
     const unsubProgress = window.electronAPI.onProgress((data: ProgressUpdate) => {
@@ -55,52 +67,92 @@ export function useLinkChecker() {
         addCrawlResult(result)
       }
     })
-    unsubscribeRefs.current = [unsubProgress, unsubResult]
+    const unsubStepUpdate = window.electronAPI.onStepUpdate((step: StepUpdate) => {
+      // Update step progress for real-time updates
+      updateStepProgress(step)
+    })
+    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubStepUpdate]
   }
 
-  async function startCheck() {
-    // Prevent starting new operation if already processing
-    if (urls.length === 0 || isProcessing) return
+  function toError(error: unknown, fallback: string): Error {
+    if (error instanceof Error) return error
+    const message = String(error ?? '').trim()
+    return new Error(message || fallback)
+  }
+
+  async function startCheck(urlsOverride?: string[]) {
+    const urlsToCheck = urlsOverride ?? urls
+    if (urlsToCheck.length === 0) {
+      throw new Error('No URLs to check.')
+    }
+    if (isProcessing) {
+      throw new Error('A check is already in progress.')
+    }
 
     cleanup()
     setProcessing(true)
+    setCancelling(false)
     subscribeToEvents()
 
     try {
-      await window.electronAPI.checkUrls(urls)
+      await window.electronAPI.setPaused(isPaused)
+      await window.electronAPI.checkUrls(urlsToCheck)
     } catch (error) {
       console.error('Check URLs error:', error)
+      throw toError(error, 'Failed to start URL check.')
     } finally {
       setProcessing(false)
+      setCancelling(false)
       cleanup()
     }
   }
 
   async function startCrawl(domain: string) {
-    // Prevent starting new operation if already processing
-    if (!domain.trim() || isProcessing) return
+    if (!domain.trim()) {
+      throw new Error('Please enter a website URL to crawl.')
+    }
+    if (isProcessing) {
+      throw new Error('A check is already in progress.')
+    }
 
     cleanup()
     setProcessing(true)
+    setCancelling(false)
     subscribeToEvents()
 
     try {
+      await window.electronAPI.setPaused(isPaused)
       await window.electronAPI.crawlSite(domain.trim())
     } catch (error) {
       console.error('Crawl site error:', error)
+      throw toError(error, 'Failed to start website crawl.')
     } finally {
       setProcessing(false)
+      setCancelling(false)
       cleanup()
     }
   }
 
   function cancelCheck() {
-    // Improved cancellation with proper state management
     if (!isProcessing) return
-    
-    setProcessing(false)
-    cleanup()
+    // Signal cancellation visually but do NOT call setProcessing(false) or cleanup() here.
+    // The finally blocks in startCheck/startCrawl are the sole cleanup path, which prevents
+    // a race where the user starts a new operation before the old one's finally runs and
+    // that finally block kills the new operation's listeners.
+    setCancelling(true)
     window.electronAPI.cancelCheck()
+  }
+
+  async function togglePause() {
+    const next = !isPaused
+    setPausedState(next)
+    try {
+      const persisted = await window.electronAPI.setPaused(next)
+      setPausedState(persisted)
+    } catch (error) {
+      console.error('Failed to set paused state:', error)
+      setPausedState(!next)
+    }
   }
 
   // Get the appropriate results based on current mode
@@ -110,6 +162,9 @@ export function useLinkChecker() {
     startCheck,
     startCrawl,
     cancelCheck,
+    togglePause,
+    isPaused,
+    isCancelling,
     brokenCount: currentResults.filter((r) => isBroken(r.errorCategory)).length,
   }
 }

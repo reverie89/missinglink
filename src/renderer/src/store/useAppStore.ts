@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { LinkCheckResult, ProgressUpdate } from '../../../shared/types'
-import { isBroken, isWarning } from '../../../shared/types'
+import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../../shared/types'
+import { ErrorCategory, isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 
 export type ExportStatus = 'idle' | 'processing' | 'completed' | 'error'
 export type ShowFilter = 'all' | 'broken' | 'warnings' | 'ok'
@@ -18,11 +18,14 @@ interface AppState {
 
   // Check/crawl state - updated for parallel operations
   isProcessing: boolean
+  isCancelling: boolean
+  isPaused: boolean
   isCheckingUrls: boolean
   isCrawlingWebsite: boolean
   progress: ProgressUpdate | null
   urlCheckProgress: ProgressUpdate | null
   crawlProgress: ProgressUpdate | null
+  stepProgress: Record<string, StepUpdate>
 
   // Separate result arrays for each operation type
   urlCheckResults: LinkCheckResult[]
@@ -39,9 +42,10 @@ interface AppState {
   sortColumn: string | null
   sortDirection: SortDirection
 
-  // Checkbox state (for visual strikethrough, not exported)
+  // Checkbox state (UI-only row selection, not exported)
   checkedRows: Set<string>
-  toggleRowCheck: (url: string, checkedAt: number) => void
+  toggleRowCheck: (url: string, checkedAt: string) => void
+  setRowsChecked: (rows: Array<{ url: string; checkedAt: string }>, checked: boolean) => void
   selectAllRows: () => void
   unselectAllRows: () => void
   toggleAllRows: () => void
@@ -56,11 +60,14 @@ interface AppState {
   clearUrlCheckResults: () => void
   clearCrawlResults: () => void
   setProcessing: (val: boolean) => void
+  setCancelling: (val: boolean) => void
+  setPaused: (val: boolean) => void
   setIsCheckingUrls: (val: boolean) => void
   setIsCrawlingWebsite: (val: boolean) => void
   updateProgress: (p: ProgressUpdate) => void
   updateUrlCheckProgress: (p: ProgressUpdate) => void
   updateCrawlProgress: (p: ProgressUpdate) => void
+  updateStepProgress: (step: StepUpdate) => void
   addUrlCheckResult: (r: LinkCheckResult) => void
   addCrawlResult: (r: LinkCheckResult) => void
   selectResult: (r: LinkCheckResult | null) => void
@@ -70,16 +77,97 @@ interface AppState {
   toggleSort: (col: string) => void
 }
 
+const PENDING_ERROR_DETAILS = {
+  specificError: 'In progress',
+  description: 'Link is currently being checked.',
+  suggestedAction: 'Wait for the check to finish.',
+  isRetryable: false,
+}
+
+const getResultKey = (url: string, checkedAt: string): string => `${url}:${checkedAt}`
+
+const mergeResult = (existing: LinkCheckResult, incoming: LinkCheckResult): LinkCheckResult => ({
+  ...existing,
+  ...incoming,
+  errorDetails: incoming.errorDetails ?? existing.errorDetails,
+})
+
+const upsertResult = (results: LinkCheckResult[], incoming: LinkCheckResult): LinkCheckResult[] => {
+  const idx = results.findIndex(
+    (result) => result.url === incoming.url && result.checkedAt === incoming.checkedAt
+  )
+
+  if (idx === -1) {
+    return [...results, incoming]
+  }
+
+  const next = [...results]
+  next[idx] = mergeResult(next[idx], incoming)
+  return next
+}
+
+const createPartialResultFromStep = (step: StepUpdate): LinkCheckResult => ({
+  sn: step.sn,
+  url: step.url,
+  status: step.status ?? null,
+  statusText: step.statusText ?? 'Processing',
+  responseTime: step.responseTime ?? null,
+  errorCategory: step.errorCategory ?? ErrorCategory.OK,
+  errorDetails: step.errorDetails ?? PENDING_ERROR_DETAILS,
+  screenshotPath: step.screenshotPath,
+  screenshotAnnotationError: step.screenshotAnnotationError,
+  screenshotCaptureError: step.screenshotCaptureError,
+  targetElementHtml: step.targetElementHtml,
+  checkedAt: step.checkedAt!,
+  foundOnPage: step.foundOnPage,
+  currentStep: step.step,
+})
+
+const applyStepToResults = (results: LinkCheckResult[], step: StepUpdate): LinkCheckResult[] => {
+  if (!step.checkedAt) return results
+
+  const key = getResultKey(step.url, step.checkedAt)
+  const idx = results.findIndex((result) => getResultKey(result.url, result.checkedAt) === key)
+
+  if (idx === -1) {
+    return [...results, createPartialResultFromStep(step)]
+  }
+
+  const current = results[idx]
+  const patched: LinkCheckResult = {
+    ...current,
+    sn: step.sn ?? current.sn,
+    foundOnPage: step.foundOnPage ?? current.foundOnPage,
+    currentStep: step.step,
+    status: step.status ?? current.status,
+    statusText: step.statusText ?? current.statusText,
+    responseTime: step.responseTime ?? current.responseTime,
+    errorCategory: step.errorCategory ?? current.errorCategory,
+    errorDetails: step.errorDetails ?? current.errorDetails,
+    screenshotPath: step.screenshotPath ?? current.screenshotPath,
+    screenshotAnnotationError: step.screenshotAnnotationError ?? current.screenshotAnnotationError,
+    screenshotCaptureError: step.screenshotCaptureError ?? current.screenshotCaptureError,
+    targetElementHtml: step.targetElementHtml ?? current.targetElementHtml,
+  }
+
+  const next = [...results]
+  next[idx] = patched
+  return next
+}
+
 export const useAppStore = create<AppState>((set) => ({
   mode: 'crawl',
   crawlDomain: '',
   urls: [],
   isProcessing: false,
+  isCancelling: false,
+  isPaused: false,
   isCheckingUrls: false,
   isCrawlingWebsite: false,
   progress: null,
   urlCheckProgress: null,
   crawlProgress: null,
+  stepProgress: {},
   urlCheckResults: [],
   crawlResults: [],
   selectedResult: null,
@@ -103,7 +191,15 @@ export const useAppStore = create<AppState>((set) => ({
   removeUrl: (url) =>
     set((state) => ({ urls: state.urls.filter((u) => u !== url) })),
 
-  clearAll: () =>
+  clearAll: async () => {
+    // Clear all screenshots via IPC
+    try {
+      await window.electronAPI.clearScreenshots()
+    } catch (err) {
+      console.warn('Failed to clear screenshots:', err)
+    }
+    
+    // Clear store state
     set({
       urls: [],
       crawlDomain: '',
@@ -112,30 +208,63 @@ export const useAppStore = create<AppState>((set) => ({
       progress: null,
       urlCheckProgress: null,
       crawlProgress: null,
+      stepProgress: {},
       selectedResult: null,
       exportStatus: 'idle',
       exportError: null,
       sortColumn: null,
       sortDirection: 'asc',
       checkedRows: new Set<string>(),
-    }),
+    })
+  },
 
   clearUrlCheckResults: () =>
-    set({ urlCheckResults: [] }),
+    set({ urlCheckResults: [], stepProgress: {} }),
 
   clearCrawlResults: () =>
-    set({ crawlResults: [] }),
+    set({ crawlResults: [], stepProgress: {} }),
 
   setProcessing: (val) => set({ isProcessing: val }),
+  setCancelling: (val) => set({ isCancelling: val }),
+  setPaused: (val) => set({ isPaused: val }),
   setIsCheckingUrls: (val) => set({ isCheckingUrls: val }),
   setIsCrawlingWebsite: (val) => set({ isCrawlingWebsite: val }),
 
   updateProgress: (p) => set({ progress: p }),
   updateUrlCheckProgress: (p) => set({ urlCheckProgress: p }),
   updateCrawlProgress: (p) => set({ crawlProgress: p }),
+  updateStepProgress: (step) =>
+    set((state) => {
+      const stepKey = step.checkedAt ? getResultKey(step.url, step.checkedAt) : step.url
+      const stepProgress = { ...state.stepProgress, [stepKey]: step }
 
-  addUrlCheckResult: (r) => set((state) => ({ urlCheckResults: [...state.urlCheckResults, r] })),
-  addCrawlResult: (r) => set((state) => ({ crawlResults: [...state.crawlResults, r] })),
+      if (state.mode === 'check') {
+        return {
+          stepProgress,
+          urlCheckResults: applyStepToResults(state.urlCheckResults, step),
+        }
+      }
+
+      return {
+        stepProgress,
+        crawlResults: applyStepToResults(state.crawlResults, step),
+      }
+    }),
+
+  addUrlCheckResult: (r) =>
+    set((state) => ({
+      urlCheckResults: upsertResult(state.urlCheckResults, {
+        ...r,
+        currentStep: r.currentStep ?? LinkCheckStep.COMPLETE,
+      }),
+    })),
+  addCrawlResult: (r) =>
+    set((state) => ({
+      crawlResults: upsertResult(state.crawlResults, {
+        ...r,
+        currentStep: r.currentStep ?? LinkCheckStep.COMPLETE,
+      }),
+    })),
 
   selectResult: (r) => set({ selectedResult: r }),
 
@@ -162,6 +291,20 @@ export const useAppStore = create<AppState>((set) => ({
       } else {
         newSet.add(key)
       }
+      return { checkedRows: newSet }
+    }),
+  
+  setRowsChecked: (rows, checked) =>
+    set((state) => {
+      const newSet = new Set(state.checkedRows)
+      rows.forEach(({ url, checkedAt }) => {
+        const key = `${url}:${checkedAt}`
+        if (checked) {
+          newSet.add(key)
+        } else {
+          newSet.delete(key)
+        }
+      })
       return { checkedRows: newSet }
     }),
 
@@ -253,6 +396,7 @@ export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
     )
   }
 
+  // Apply sorting - if no explicit sort column, sort by checkedAt descending (newest first)
   if (state.sortColumn) {
     const col = state.sortColumn
     const dir = state.sortDirection === 'asc' ? 1 : -1
@@ -263,9 +407,13 @@ export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
         case 'foundOn': return dir * (a.foundOnPage ?? '').localeCompare(b.foundOnPage ?? '')
         case 'status':  return dir * ((a.status ?? 0) - (b.status ?? 0))
         case 'time':    return dir * ((a.responseTime ?? 0) - (b.responseTime ?? 0))
+        case 'checkedAt': return dir * (new Date(a.checkedAt).getTime() - new Date(b.checkedAt).getTime())
         default:        return 0
       }
     })
+  } else {
+    // Default sorting: newest results first (checkedAt descending)
+    base = [...base].sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime())
   }
 
   return base
