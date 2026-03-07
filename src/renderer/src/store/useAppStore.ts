@@ -42,9 +42,10 @@ interface AppState {
   sortColumn: string | null
   sortDirection: SortDirection
 
-  // Checkbox state (for visual strikethrough, not exported)
+  // Checkbox state (UI-only row selection, not exported)
   checkedRows: Set<string>
-  toggleRowCheck: (url: string, checkedAt: number) => void
+  toggleRowCheck: (url: string, checkedAt: string) => void
+  setRowsChecked: (rows: Array<{ url: string; checkedAt: string }>, checked: boolean) => void
   selectAllRows: () => void
   unselectAllRows: () => void
   toggleAllRows: () => void
@@ -290,6 +291,20 @@ export const useAppStore = create<AppState>((set) => ({
       } else {
         newSet.add(key)
       }
+      return { checkedRows: newSet }
+    }),
+  
+  setRowsChecked: (rows, checked) =>
+    set((state) => {
+      const newSet = new Set(state.checkedRows)
+      rows.forEach(({ url, checkedAt }) => {
+        const key = `${url}:${checkedAt}`
+        if (checked) {
+          newSet.add(key)
+        } else {
+          newSet.delete(key)
+        }
+      })
       return { checkedRows: newSet }
     }),
 
