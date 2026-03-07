@@ -333,3 +333,10 @@
 .warningCount {
   color: #fbbf24;
 }
+
+.inlineError {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #fca5a5;
+  -webkit-app-region: no-drag;
+}

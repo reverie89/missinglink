@@ -74,8 +74,20 @@ export function useLinkChecker() {
     unsubscribeRefs.current = [unsubProgress, unsubResult, unsubStepUpdate]
   }
 
-  async function startCheck() {
-    if (urls.length === 0 || isProcessing) return
+  function toError(error: unknown, fallback: string): Error {
+    if (error instanceof Error) return error
+    const message = String(error ?? '').trim()
+    return new Error(message || fallback)
+  }
+
+  async function startCheck(urlsOverride?: string[]) {
+    const urlsToCheck = urlsOverride ?? urls
+    if (urlsToCheck.length === 0) {
+      throw new Error('No URLs to check.')
+    }
+    if (isProcessing) {
+      throw new Error('A check is already in progress.')
+    }
 
     cleanup()
     setProcessing(true)
@@ -84,9 +96,10 @@ export function useLinkChecker() {
 
     try {
       await window.electronAPI.setPaused(isPaused)
-      await window.electronAPI.checkUrls(urls)
+      await window.electronAPI.checkUrls(urlsToCheck)
     } catch (error) {
       console.error('Check URLs error:', error)
+      throw toError(error, 'Failed to start URL check.')
     } finally {
       setProcessing(false)
       setCancelling(false)
@@ -95,7 +108,12 @@ export function useLinkChecker() {
   }
 
   async function startCrawl(domain: string) {
-    if (!domain.trim() || isProcessing) return
+    if (!domain.trim()) {
+      throw new Error('Please enter a website URL to crawl.')
+    }
+    if (isProcessing) {
+      throw new Error('A check is already in progress.')
+    }
 
     cleanup()
     setProcessing(true)
@@ -107,6 +125,7 @@ export function useLinkChecker() {
       await window.electronAPI.crawlSite(domain.trim())
     } catch (error) {
       console.error('Crawl site error:', error)
+      throw toError(error, 'Failed to start website crawl.')
     } finally {
       setProcessing(false)
       setCancelling(false)

@@ -404,7 +404,7 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
         let savePath = outputPath
         if (!savePath) {
           const result = await dialog.showSaveDialog(win, {
-            defaultPath: `broken-links-${Date.now()}.csv`,
+            defaultPath: `missinglink-${Date.now()}.csv`,
             filters: [{ name: 'CSV', extensions: ['csv'] }],
           })
           if (result.canceled || !result.filePath) {

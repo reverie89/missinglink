@@ -28,6 +28,8 @@ export function TopBar() {
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
+  const [checkStartError, setCheckStartError] = useState<string | null>(null)
+  const [crawlStartError, setCrawlStartError] = useState<string | null>(null)
   const isScreenshotModalOpen = Boolean(selectedResult?.screenshotPath)
 
   // Handle Escape key to abort crawling
@@ -46,19 +48,32 @@ export function TopBar() {
     }
   }, [isProcessing, isCancelling, isScreenshotModalOpen, cancelCheck])
 
+  function getErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof Error && error.message.trim()) return error.message
+    const message = String(error ?? '').trim()
+    return message || fallback
+  }
+
+  function getPendingUrlLines(): string[] {
+    return urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
+  }
+
   function handleUrlInputSubmit(e: any) {
     e.preventDefault()
-    const lines = urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
+    const lines = getPendingUrlLines()
     const { valid } = processUrls(lines)
     if (valid.length > 0) {
       addUrls(valid)
       setUrlInput('')
+      setCheckStartError(null)
     }
   }
 
   function handleModeSwitch(newMode: AppMode) {
     // Remove processing restriction to allow mode switching during operations
     setMode(newMode)
+    setCheckStartError(null)
+    setCrawlStartError(null)
   }
 
   function handleStartCrawl(e: any) {
@@ -66,15 +81,41 @@ export function TopBar() {
     const raw = crawlDomain.trim()
     if (!raw) return
     const result = validateUrl(raw)
-    if (!result.valid) return
+    if (!result.valid) {
+      setCrawlStartError(result.reason)
+      return
+    }
     // Update the input to show the normalised URL
     setCrawlDomain(result.url)
-    startCrawl(result.url)
+    setCrawlStartError(null)
+    void startCrawl(result.url).catch((error) => {
+      setCrawlStartError(getErrorMessage(error, 'Failed to start website crawl.'))
+    })
   }
 
   function handleStartCheck() {
-    if (urls.length === 0) return
-    startCheck()
+    const pendingLines = getPendingUrlLines()
+    const { valid, invalid } = processUrls(pendingLines)
+    const urlsToCheck = [...new Set([...urls, ...valid])]
+
+    if (valid.length > 0) {
+      addUrls(valid)
+      setUrlInput('')
+    }
+
+    if (urlsToCheck.length === 0) {
+      if (pendingLines.length > 0 || invalid.length > 0) {
+        setCheckStartError('No valid URLs found. Add at least one valid http/https URL.')
+      } else {
+        setCheckStartError('Add at least one URL before starting.')
+      }
+      return
+    }
+
+    setCheckStartError(null)
+    void startCheck(urlsToCheck).catch((error) => {
+      setCheckStartError(getErrorMessage(error, 'Failed to start URL check.'))
+    })
   }
 
   function handleCancelOperation() {
@@ -136,52 +177,62 @@ export function TopBar() {
 
       {/* Crawl mode input */}
       {isCrawl && (
-        <form className={styles.crawlForm} onSubmit={handleStartCrawl}>
-          <input
-            className={styles.crawlInput}
-            type="text"
-            placeholder="Enter domain to crawl (e.g. example.com)"
-            value={crawlDomain}
-            onChange={(e) => setCrawlDomain(e.target.value)}
-            disabled={isProcessing}
-            spellCheck={false}
-          />
-          {!isProcessing ? (
+        <>
+          <form className={styles.crawlForm} onSubmit={handleStartCrawl}>
+            <input
+              className={styles.crawlInput}
+              type="text"
+              placeholder="Enter domain to crawl (e.g. example.com)"
+              value={crawlDomain}
+              onChange={(e) => {
+                setCrawlDomain(e.target.value)
+                if (crawlStartError) setCrawlStartError(null)
+              }}
+              disabled={isProcessing}
+              spellCheck={false}
+            />
+            {!isProcessing ? (
+              <button
+                type="submit"
+                className={styles.checkBtn}
+                disabled={!crawlDomain.trim()}
+              >
+                Start Crawl
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.pauseBtn}
+                  onClick={handlePauseResume}
+                  disabled={isCancelling}
+                >
+                  {isPaused ? 'Resume' : 'Pause'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={handleCancelOperation}
+                  disabled={isCancelling}
+                >
+                  {isCancelling ? 'Cancelling…' : 'Cancel'}
+                </button>
+              </>
+            )}
             <button
-              type="submit"
-              className={styles.checkBtn}
-              disabled={!crawlDomain.trim()}
+              className={styles.clearBtn}
+              onClick={clearAll}
+              disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
             >
-              Start Crawl
+              Clear
             </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={styles.pauseBtn}
-                onClick={handlePauseResume}
-                disabled={isCancelling}
-              >
-                {isPaused ? 'Resume' : 'Pause'}
-              </button>
-              <button
-                type="button"
-                className={styles.cancelBtn}
-                onClick={handleCancelOperation}
-                disabled={isCancelling}
-              >
-                {isCancelling ? 'Cancelling…' : 'Cancel'}
-              </button>
-            </>
+          </form>
+          {crawlStartError && (
+            <p className={styles.inlineError} role="alert">
+              {crawlStartError}
+            </p>
           )}
-          <button
-            className={styles.clearBtn}
-            onClick={clearAll} 
-            disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
-          >
-            Clear
-          </button>
-        </form>
+        </>
       )}
 
       {/* Check mode: URL textarea input */}
@@ -193,7 +244,10 @@ export function TopBar() {
                 className={styles.urlInput}
                 placeholder="Paste URLs here (one per line)"
                 value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
+                onChange={(e) => {
+                  setUrlInput(e.target.value)
+                  if (checkStartError) setCheckStartError(null)
+                }}
                 rows={2}
                 autoFocus
               />
@@ -229,8 +283,8 @@ export function TopBar() {
             {!isProcessing ? (
               <button
                 className={styles.checkBtn}
-                onClick={startCheck}
-                disabled={urls.length === 0}
+                onClick={handleStartCheck}
+                disabled={urls.length === 0 && !urlInput.trim()}
               >
                 Check Links
               </button>
@@ -253,6 +307,11 @@ export function TopBar() {
               </>
             )}
           </div>
+          {checkStartError && (
+            <p className={styles.inlineError} role="alert">
+              {checkStartError}
+            </p>
+          )}
         </>
       )}
 
