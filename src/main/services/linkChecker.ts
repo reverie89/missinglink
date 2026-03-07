@@ -21,6 +21,7 @@ interface CheckOptions {
   onProgress: (update: ProgressUpdate) => void
   onResult: (result: LinkCheckResult) => void | Promise<void>
   onStepUpdate: (step: import('../../shared/types').StepUpdate) => void | Promise<void>
+  waitForResume?: () => Promise<void>
   signal: AbortSignal
 }
 
@@ -324,7 +325,7 @@ async function checkSingleUrl(url: string, signal: AbortSignal, onStepUpdate?: (
 }
 
 export async function checkLinks(urls: string[], options: CheckOptions): Promise<void> {
-  const { onProgress, onResult, signal } = options
+  const { onProgress, onResult, signal, waitForResume } = options
 
   // Global limiter
   const globalLimiter = new Bottleneck({ maxConcurrent: GLOBAL_CONCURRENCY })
@@ -357,6 +358,8 @@ export async function checkLinks(urls: string[], options: CheckOptions): Promise
 
     return limiter.schedule(async () => {
       if (signal.aborted) return
+      if (waitForResume) await waitForResume()
+      if (signal.aborted) return
 
       const result = await checkSingleUrl(url, signal, options.onStepUpdate)
       if (signal.aborted) return
@@ -367,7 +370,11 @@ export async function checkLinks(urls: string[], options: CheckOptions): Promise
         else if (isWarning(result.errorCategory)) warningCount++
       }
 
+      if (waitForResume) await waitForResume()
+      if (signal.aborted) return
       await onResult(result)
+      if (signal.aborted) return
+      if (waitForResume) await waitForResume()
       if (signal.aborted) return
       onProgress({
         checked,

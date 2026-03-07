@@ -22,6 +22,7 @@ interface CrawlCheckOptions {
   onProgress: (update: ProgressUpdate) => void
   onResult: (result: LinkCheckResult) => void | Promise<void>
   onStepUpdate?: (step: StepUpdate) => void | Promise<void>
+  waitForResume?: () => Promise<void>
   signal: AbortSignal
 }
 
@@ -305,7 +306,7 @@ async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promi
 // ── Main crawl function ───────────────────────────────────────────────────────
 
 export async function crawlSite(startUrl: string, options: CrawlCheckOptions): Promise<void> {
-  const { onProgress, onResult, onStepUpdate, signal } = options
+  const { onProgress, onResult, onStepUpdate, waitForResume, signal } = options
 
   let parsedStart: URL
   try {
@@ -360,6 +361,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   async function emitResult(result: LinkCheckResult) {
     if (signal.aborted) return
+    if (waitForResume) await waitForResume()
+    if (signal.aborted) return
     checked++
     if (isBroken(result.errorCategory)) brokenCount++
     else if (isWarning(result.errorCategory)) warningCount++
@@ -384,6 +387,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
     // Step 1: Discover sitemap seeds
     const normStart = normaliseUrl(startUrl)
     let sitemapUrls: string[] = []
+    if (waitForResume) await waitForResume()
     if (!signal.aborted) {
       sitemapUrls = await discoverSitemapUrls(startHostname, signal)
     }
@@ -408,6 +412,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       const nextPage = crawlQueue.shift()!
       const { url: pageUrl, foundOnPage } = nextPage
       if (crawled.has(pageUrl)) continue
+      if (waitForResume) await waitForResume()
+      if (signal.aborted) break
       crawled.add(pageUrl)
       pagesCrawled++
       const checkedAt = new Date().toISOString()
@@ -469,6 +475,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       return getDomainLimiter(domain).schedule(async () => {
         if (signal.aborted) return
         const checkedAt = new Date().toISOString()
+        if (waitForResume) await waitForResume()
+        if (signal.aborted) return
 
         if (onStepUpdate) {
           await onStepUpdate({

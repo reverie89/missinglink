@@ -9,6 +9,12 @@ export const IpcChannels = {
   // Renderer → Main: cancel an in-progress check
   CANCEL_CHECK: 'cancel-check',
 
+  // Renderer → Main: set paused/resumed state for processing
+  SET_PAUSED: 'set-paused',
+
+  // Renderer → Main: read persisted paused/resumed state
+  GET_PAUSED: 'get-paused',
+
   // Main → Renderer: progress update during a check
   CHECK_PROGRESS: 'check-progress',
 

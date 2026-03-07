@@ -8,6 +8,8 @@ export interface ElectronAPI {
   checkUrls: (urls: string[]) => Promise<void>
   crawlSite: (startUrl: string) => Promise<void>
   cancelCheck: () => void
+  setPaused: (paused: boolean) => Promise<boolean>
+  getPaused: () => Promise<boolean>
   exportResults: (results: LinkCheckResult[], outputPath: string) => Promise<void>
   reloadWindow: () => void
 
@@ -30,6 +32,10 @@ const api: ElectronAPI = {
   crawlSite: (startUrl) => ipcRenderer.invoke(IpcChannels.CRAWL_SITE, startUrl),
 
   cancelCheck: () => ipcRenderer.send(IpcChannels.CANCEL_CHECK),
+
+  setPaused: (paused) => ipcRenderer.invoke(IpcChannels.SET_PAUSED, paused),
+
+  getPaused: () => ipcRenderer.invoke(IpcChannels.GET_PAUSED),
 
   exportResults: (results, outputPath) =>
     ipcRenderer.invoke(IpcChannels.EXPORT_RESULTS, results, outputPath),

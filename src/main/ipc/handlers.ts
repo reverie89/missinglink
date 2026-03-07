@@ -2,6 +2,7 @@ import { ipcMain, dialog, BrowserWindow, shell } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import Bottleneck from 'bottleneck'
+import ElectronStore from 'electron-store'
 import { IpcChannels } from '../../shared/ipc-channels'
 import { isBroken, isWarning, LinkCheckStep } from '../../shared/types'
 import type { LinkCheckResult, StepUpdate } from '../../shared/types'
@@ -17,6 +18,62 @@ import { exportToCsv } from '../services/exportService'
 
 // Global cancellation state management
 let currentAbortController: AbortController | null = null
+const StoreCtor =
+  (ElectronStore as unknown as { default?: typeof ElectronStore }).default ?? ElectronStore
+const pauseStore = new StoreCtor<{ isPaused: boolean }>({
+  name: 'app-preferences',
+  defaults: { isPaused: false },
+})
+let isPaused = pauseStore.get('isPaused')
+const pauseWaiters = new Set<() => void>()
+
+function createAbortError(): Error {
+  const err = new Error('Operation aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+function setPausedState(paused: boolean): boolean {
+  isPaused = paused
+  pauseStore.set('isPaused', paused)
+  if (!paused) {
+    for (const resume of pauseWaiters) resume()
+    pauseWaiters.clear()
+  }
+  return isPaused
+}
+
+async function waitForResume(signal: AbortSignal): Promise<void> {
+  while (isPaused) {
+    await new Promise<void>((resolve, reject) => {
+      if (!isPaused) {
+        resolve()
+        return
+      }
+
+      const onResume = () => {
+        cleanup()
+        resolve()
+      }
+      const onAbort = () => {
+        cleanup()
+        reject(createAbortError())
+      }
+      const cleanup = () => {
+        pauseWaiters.delete(onResume)
+        signal.removeEventListener('abort', onAbort)
+      }
+
+      pauseWaiters.add(onResume)
+      if (signal.aborted) {
+        cleanup()
+        reject(createAbortError())
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+}
 
 // Create a proper AbortController-based signal for operations
 function createAbortSignal(): AbortSignal {
@@ -41,8 +98,10 @@ const sendStepUpdate = (step: StepUpdate, signal: AbortSignal): void => {
 const emitResultWithProgressiveScreenshot = async (
   result: LinkCheckResult,
   signal: AbortSignal,
-  nextSn: number
+  nextSn: number,
+  waitForResumeCallback: () => Promise<void>,
 ): Promise<void> => {
+  await waitForResumeCallback()
   if (signal.aborted) return
 
   result.sn = nextSn
@@ -77,6 +136,7 @@ const emitResultWithProgressiveScreenshot = async (
   )
 
   for (const pageToShot of candidates) {
+    await waitForResumeCallback()
     if (signal.aborted) return
     try {
       const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
@@ -120,6 +180,7 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
   let snCounter = 0
   const pendingScreenshotTasks = new Set<Promise<void>>()
   const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
+  const waitForResumeCallback = () => waitForResume(signal)
   const onAbort = () => {
     void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
   }
@@ -128,6 +189,7 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
   try {
     await checkLinks(urls, {
       signal,
+      waitForResume: waitForResumeCallback,
       onProgress: (progress) => {
         if (signal.aborted) return
         if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
@@ -137,7 +199,7 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
       },
       onResult: (result: LinkCheckResult) => {
         const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, ++snCounter)
+          emitResultWithProgressiveScreenshot(result, signal, ++snCounter, waitForResumeCallback)
         )
           .catch((err) => {
             if (!signal.aborted) {
@@ -179,6 +241,7 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
   let snCounter = 0
   const pendingScreenshotTasks = new Set<Promise<void>>()
   const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
+  const waitForResumeCallback = () => waitForResume(signal)
   const onAbort = () => {
     void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
   }
@@ -187,6 +250,7 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
   try {
     await crawlSite(startUrl, {
       signal,
+      waitForResume: waitForResumeCallback,
       onProgress: (progress) => {
         if (signal.aborted) return
         if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
@@ -196,7 +260,7 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
       },
       onResult: (result: LinkCheckResult) => {
         const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, ++snCounter)
+          emitResultWithProgressiveScreenshot(result, signal, ++snCounter, waitForResumeCallback)
         )
           .catch((err) => {
             if (!signal.aborted) {
@@ -237,6 +301,15 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
     win.webContents.send(IpcChannels.CHECK_CANCELLED)
   }
 })
+
+  // ── PAUSE/RESUME ──────────────────────────────────────────────────────────
+  ipcMain.handle(IpcChannels.SET_PAUSED, (_event, paused: boolean) => {
+    return setPausedState(Boolean(paused))
+  })
+
+  ipcMain.handle(IpcChannels.GET_PAUSED, () => {
+    return isPaused
+  })
 
   // ── EXPORT_RESULTS ─────────────────────────────────────────────────────────
   ipcMain.handle(

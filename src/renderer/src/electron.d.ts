@@ -4,6 +4,8 @@ export interface ElectronAPI {
   checkUrls: (urls: string[]) => Promise<void>
   crawlSite: (startUrl: string) => Promise<void>
   cancelCheck: () => void
+  setPaused: (paused: boolean) => Promise<boolean>
+  getPaused: () => Promise<boolean>
   exportResults: (results: LinkCheckResult[], outputPath: string) => Promise<void>
   reloadWindow: () => void
   getScreenshot: (filePath: string) => Promise<string>

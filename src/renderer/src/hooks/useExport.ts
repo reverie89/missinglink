@@ -3,7 +3,6 @@ import { useAppStore, selectResultsForExport } from '../store/useAppStore'
 
 export function useExport() {
   const { exportStatus, exportError, setExportStatus } = useAppStore()
-  const results = useAppStore(selectResultsForExport)
 
   useEffect(() => {
     return window.electronAPI.onExportStatus((status, message) => {
@@ -19,6 +18,7 @@ export function useExport() {
   }, [setExportStatus])
 
   async function exportResults() {
+    const results = selectResultsForExport(useAppStore.getState())
     if (results.length === 0 || exportStatus === 'processing') return
 
     setExportStatus('processing')

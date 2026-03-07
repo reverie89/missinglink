@@ -24,7 +24,7 @@ export function TopBar() {
     urlCheckResults, 
     crawlResults 
   } = useAppStore()
-  const { startCheck, startCrawl, cancelCheck, isCancelling } = useLinkChecker()
+  const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
 
@@ -77,6 +77,10 @@ export function TopBar() {
     cancelCheck()
   }
 
+  function handlePauseResume() {
+    togglePause()
+  }
+
   const isCrawl = mode === 'crawl'
 
   // Calculate progress for both operations
@@ -118,7 +122,7 @@ export function TopBar() {
           <button
             className={styles.exportBtn}
             onClick={exportResults}
-            disabled={exportStatus === 'processing' || isProcessing}
+            disabled={exportStatus === 'processing'}
           >
             {exportStatus === 'processing' ? 'Exporting…' :
              exportStatus === 'completed' ? 'Exported!' : 'Export'}
@@ -147,14 +151,24 @@ export function TopBar() {
               Start Crawl
             </button>
           ) : (
-            <button
-              type="button"
-              className={styles.cancelBtn}
-              onClick={handleCancelOperation}
-              disabled={isCancelling}
-            >
-              {isCancelling ? 'Cancelling…' : 'Cancel'}
-            </button>
+            <>
+              <button
+                type="button"
+                className={styles.pauseBtn}
+                onClick={handlePauseResume}
+                disabled={isCancelling}
+              >
+                {isPaused ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={handleCancelOperation}
+                disabled={isCancelling}
+              >
+                {isCancelling ? 'Cancelling…' : 'Cancel'}
+              </button>
+            </>
           )}
           <button
             className={styles.clearBtn}
@@ -217,13 +231,22 @@ export function TopBar() {
                 Check Links
               </button>
             ) : (
-              <button
-                className={styles.cancelBtn}
-                onClick={handleCancelOperation}
-                disabled={isCancelling}
-              >
-                {isCancelling ? 'Cancelling…' : 'Cancel'}
-              </button>
+              <>
+                <button
+                  className={styles.pauseBtn}
+                  onClick={handlePauseResume}
+                  disabled={isCancelling}
+                >
+                  {isPaused ? 'Resume' : 'Pause'}
+                </button>
+                <button
+                  className={styles.cancelBtn}
+                  onClick={handleCancelOperation}
+                  disabled={isCancelling}
+                >
+                  {isCancelling ? 'Cancelling…' : 'Cancel'}
+                </button>
+              </>
             )}
           </div>
         </>

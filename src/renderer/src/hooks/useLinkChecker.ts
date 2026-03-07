@@ -18,8 +18,10 @@ export function useLinkChecker() {
     mode,
     isProcessing,
     isCancelling,
+    isPaused,
     setProcessing,
     setCancelling,
+    setPaused: setPausedState,
     updateProgress,
     updateUrlCheckProgress,
     updateCrawlProgress,
@@ -39,6 +41,13 @@ export function useLinkChecker() {
   useEffect(() => {
     return cleanup
   }, [])
+
+  useEffect(() => {
+    window.electronAPI
+      .getPaused()
+      .then((paused) => setPausedState(paused))
+      .catch((error) => console.warn('Failed to load paused state:', error))
+  }, [setPausedState])
 
   function subscribeToEvents() {
     const unsubProgress = window.electronAPI.onProgress((data: ProgressUpdate) => {
@@ -78,6 +87,7 @@ export function useLinkChecker() {
     subscribeToEvents()
 
     try {
+      await window.electronAPI.setPaused(isPaused)
       await window.electronAPI.checkUrls(urls)
     } catch (error) {
       console.error('Check URLs error:', error)
@@ -97,6 +107,7 @@ export function useLinkChecker() {
     subscribeToEvents()
 
     try {
+      await window.electronAPI.setPaused(isPaused)
       await window.electronAPI.crawlSite(domain.trim())
     } catch (error) {
       console.error('Crawl site error:', error)
@@ -117,6 +128,18 @@ export function useLinkChecker() {
     window.electronAPI.cancelCheck()
   }
 
+  async function togglePause() {
+    const next = !isPaused
+    setPausedState(next)
+    try {
+      const persisted = await window.electronAPI.setPaused(next)
+      setPausedState(persisted)
+    } catch (error) {
+      console.error('Failed to set paused state:', error)
+      setPausedState(!next)
+    }
+  }
+
   // Get the appropriate results based on current mode
   const currentResults = mode === 'check' ? urlCheckResults : crawlResults
 
@@ -124,6 +147,8 @@ export function useLinkChecker() {
     startCheck,
     startCrawl,
     cancelCheck,
+    togglePause,
+    isPaused,
     isCancelling,
     brokenCount: currentResults.filter((r) => isBroken(r.errorCategory)).length,
   }
