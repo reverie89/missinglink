@@ -134,6 +134,7 @@ const emitResultWithProgressiveScreenshot = async (
   const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
     typeof v === 'string' && arr.indexOf(v) === i
   )
+  let lastScreenshotError: string | undefined
 
   for (const pageToShot of candidates) {
     await waitForResumeCallback()
@@ -153,6 +154,7 @@ const emitResultWithProgressiveScreenshot = async (
           step: LinkCheckStep.SCREENSHOT_COMPLETE,
           screenshotPath: result.screenshotPath,
           screenshotAnnotationError: result.screenshotAnnotationError,
+          screenshotCaptureError: result.screenshotCaptureError,
           targetElementHtml: result.targetElementHtml,
         },
         signal
@@ -160,8 +162,26 @@ const emitResultWithProgressiveScreenshot = async (
       break
     } catch (err) {
       if (signal.aborted) return
+      const message = err instanceof Error ? err.message : String(err)
+      lastScreenshotError = `Failed on ${pageToShot}: ${message}`
       console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
     }
+  }
+
+  if (!result.screenshotPath) {
+    result.screenshotCaptureError =
+      lastScreenshotError ?? 'Screenshot capture failed for all attempted pages.'
+    sendStepUpdate(
+      {
+        url: result.url,
+        checkedAt: result.checkedAt,
+        foundOnPage: result.foundOnPage,
+        sn: result.sn,
+        step: LinkCheckStep.SCREENSHOT_COMPLETE,
+        screenshotCaptureError: result.screenshotCaptureError,
+      },
+      signal
+    )
   }
 
   if (signal.aborted) return

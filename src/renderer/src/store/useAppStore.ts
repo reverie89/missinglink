@@ -115,6 +115,7 @@ const createPartialResultFromStep = (step: StepUpdate): LinkCheckResult => ({
   errorDetails: step.errorDetails ?? PENDING_ERROR_DETAILS,
   screenshotPath: step.screenshotPath,
   screenshotAnnotationError: step.screenshotAnnotationError,
+  screenshotCaptureError: step.screenshotCaptureError,
   targetElementHtml: step.targetElementHtml,
   checkedAt: step.checkedAt!,
   foundOnPage: step.foundOnPage,
@@ -144,6 +145,7 @@ const applyStepToResults = (results: LinkCheckResult[], step: StepUpdate): LinkC
     errorDetails: step.errorDetails ?? current.errorDetails,
     screenshotPath: step.screenshotPath ?? current.screenshotPath,
     screenshotAnnotationError: step.screenshotAnnotationError ?? current.screenshotAnnotationError,
+    screenshotCaptureError: step.screenshotCaptureError ?? current.screenshotCaptureError,
     targetElementHtml: step.targetElementHtml ?? current.targetElementHtml,
   }
 

@@ -1,7 +1,7 @@
 import React, { useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useAppStore, selectFilteredResults, selectHeaderCheckboxState, selectBrokenResults, selectWarningResults, getCurrentResults, type ShowFilter } from '../store/useAppStore'
-import { ErrorCategory, isBroken, isWarning } from '../../../shared/types'
+import { ErrorCategory, isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import styles from './ReportTable.module.css'
 
@@ -86,7 +86,12 @@ function ResultRow({
   const needsScreenshot = isBroken(result.errorCategory) || isWarning(result.errorCategory)
   const screenshotPending =
     needsScreenshot &&
-    !result.screenshotPath
+    !result.screenshotPath &&
+    result.currentStep !== LinkCheckStep.COMPLETE
+  const screenshotFailed =
+    needsScreenshot &&
+    !result.screenshotPath &&
+    result.currentStep === LinkCheckStep.COMPLETE
 
   const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     e.stopPropagation()
@@ -163,7 +168,11 @@ function ResultRow({
           >
             View
           </button>
-        ) : screenshotPending ? 'Pending…' : needsScreenshot ? 'N/A' : '—'}
+        ) : screenshotPending ? 'Pending…' : screenshotFailed ? (
+          <span className={styles.screenshotFailed} title={result.screenshotCaptureError ?? 'Screenshot capture failed'}>
+            Failed
+          </span>
+        ) : needsScreenshot ? 'N/A' : '—'}
       </div>
       <div className={`${styles.cell} ${styles.cellTimestamp}`} title={new Date(result.checkedAt).toLocaleString()}>
         {new Date(result.checkedAt).toLocaleTimeString()}

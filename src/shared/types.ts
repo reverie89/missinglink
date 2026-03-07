@@ -39,6 +39,7 @@ export interface LinkCheckResult {
   errorDetails: ErrorDetails;
   screenshotPath?: string;            // set only for broken links
   screenshotAnnotationError?: string; // set when annotation drawing failed
+  screenshotCaptureError?: string;    // set when screenshot capture fails completely
   targetElementHtml?: string;         // HTML code of the target element for display
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
@@ -70,6 +71,7 @@ export interface StepUpdate {
   errorDetails?: ErrorDetails;
   screenshotPath?: string;
   screenshotAnnotationError?: string;
+  screenshotCaptureError?: string;
   targetElementHtml?: string;
 }
 
