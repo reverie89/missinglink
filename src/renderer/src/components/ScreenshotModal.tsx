@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { formatHtmlCode } from '../utils/htmlUtils'
+import { CopyActionButton } from './CopyActionButton'
 import styles from './ScreenshotModal.module.css'
 
 export function ScreenshotModal() {
@@ -10,7 +11,11 @@ export function ScreenshotModal() {
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') selectResult(null)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        selectResult(null)
+      }
     }
     if (selectedResult?.screenshotPath) {
       document.addEventListener('keydown', handleKey)
@@ -41,6 +46,7 @@ export function ScreenshotModal() {
   }, [selectedResult?.screenshotPath])
 
   if (!selectedResult?.screenshotPath) return null
+  const foundOnValue = selectedResult.foundOnPage || 'Direct URL check'
 
   return (
     <div
@@ -55,13 +61,22 @@ export function ScreenshotModal() {
           <div className={styles.url} title={selectedResult.url}>
             {selectedResult.url}
           </div>
-          <button
-            className={styles.closeBtn}
-            onClick={() => selectResult(null)}
-            aria-label="Close"
-          >
-            ✕
-          </button>
+          <div className={styles.headerActions}>
+            <CopyActionButton
+              value={selectedResult.url}
+              label="Copy URL"
+              className={styles.copyBtn}
+              testIdPrefix="screenshot-url-copy"
+            />
+            <button
+              className={styles.closeBtn}
+              onClick={() => selectResult(null)}
+              aria-label="Close"
+              type="button"
+            >
+              ✕
+            </button>
+          </div>
         </div>
         
         {/* Top Panel: Target Element */}
@@ -119,9 +134,15 @@ export function ScreenshotModal() {
             </div>
             <div className={styles.metaRow}>
               <span className={styles.metaLabel}>Found On:</span>
-              <span className={styles.metaValue}>
-                {selectedResult.foundOnPage || 'Direct URL check'}
-              </span>
+              <div className={`${styles.metaValue} ${styles.metaValueWithCopy}`}>
+                <span className={styles.metaValueText}>{foundOnValue}</span>
+                <CopyActionButton
+                  value={foundOnValue}
+                  label="Copy Found On"
+                  className={styles.metaCopyBtn}
+                  testIdPrefix="screenshot-found-on-copy"
+                />
+              </div>
             </div>
             <div className={styles.metaRow}>
               <span className={styles.metaLabel}>Checked At:</span>

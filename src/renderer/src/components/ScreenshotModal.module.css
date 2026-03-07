@@ -34,12 +34,28 @@
 
 .url {
   flex: 1;
+  min-width: 0;
   font-size: 0.82rem;
   color: #9ca3af;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
   font-family: monospace;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.copyBtn {
+  color: #6b7280;
+}
+
+.copyBtn:hover {
+  color: #e5e7eb;
 }
 
 .closeBtn {
@@ -170,6 +186,28 @@
   padding: 6px 8px;
   border-radius: 4px;
   border: 1px solid #2e2e45;
+}
+
+.metaValueWithCopy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metaValueText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metaCopyBtn {
+  color: #9ca3af;
+}
+
+.metaCopyBtn:hover {
+  color: #e5e7eb;
 }
 
 /* Responsive adjustments */

@@ -22,25 +22,29 @@ export function TopBar() {
     crawlDomain, 
     setCrawlDomain, 
     urlCheckResults, 
-    crawlResults 
+    crawlResults,
+    selectedResult,
   } = useAppStore()
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
+  const isScreenshotModalOpen = Boolean(selectedResult?.screenshotPath)
 
   // Handle Escape key to abort crawling
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isProcessing) {
-        cancelCheck()
-      }
+      if (event.key !== 'Escape') return
+      if (event.defaultPrevented) return
+      if (!isProcessing || isCancelling || isScreenshotModalOpen) return
+      event.preventDefault()
+      cancelCheck()
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isProcessing, cancelCheck])
+  }, [isProcessing, isCancelling, isScreenshotModalOpen, cancelCheck])
 
   function handleUrlInputSubmit(e: any) {
     e.preventDefault()

@@ -11,6 +11,7 @@ const CLEANUP_AGE_DAYS = 30
 const CLIP_PADDING = 80
 const TARGET_LOOKUP_RETRIES = 12
 const TARGET_LOOKUP_INTERVAL_MS = 300
+let resolvedPackagedScreenshotsDir: string | null = null
 
 interface CaptureScreenshotResult {
   outputPath: string
@@ -54,12 +55,50 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export function getScreenshotsDir(): string {
-  if (app.isPackaged) {
-    // Place screenshots next to the executable so users can find them easily.
-    // e.g. C:\MyApps\Missing Link.exe -> C:\MyApps\screenshots\
-    return path.join(path.dirname(process.execPath), 'screenshots')
+  if (!app.isPackaged) {
+    return path.join(app.getAppPath(), 'screenshots')
   }
-  return path.join(app.getAppPath(), 'screenshots')
+
+  if (resolvedPackagedScreenshotsDir) {
+    return resolvedPackagedScreenshotsDir
+  }
+
+  const preferredDir = path.join(path.dirname(process.execPath), 'screenshots')
+  if (ensureDirectoryWritable(preferredDir)) {
+    resolvedPackagedScreenshotsDir = preferredDir
+    return preferredDir
+  }
+
+  const fallbackDir = path.join(app.getPath('userData'), 'screenshots')
+  if (ensureDirectoryWritable(fallbackDir)) {
+    console.warn('[screenshotService] EXE screenshots directory is not writable, falling back to userData.', {
+      execPath: process.execPath,
+      preferredDir,
+      fallbackDir,
+    })
+    resolvedPackagedScreenshotsDir = fallbackDir
+    return fallbackDir
+  }
+
+  console.warn('[screenshotService] Neither EXE nor userData screenshots directory is writable.', {
+    execPath: process.execPath,
+    preferredDir,
+    fallbackDir,
+  })
+  resolvedPackagedScreenshotsDir = fallbackDir
+  return fallbackDir
+}
+
+function ensureDirectoryWritable(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true })
+    const probePath = path.join(dirPath, `.write-test-${process.pid}-${Date.now()}`)
+    fs.writeFileSync(probePath, 'ok')
+    fs.unlinkSync(probePath)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**

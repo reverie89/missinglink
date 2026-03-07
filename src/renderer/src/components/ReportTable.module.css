@@ -192,6 +192,16 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.pageCellContent,
+.linkCellContent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
 }
 
 .expandBtn {
@@ -217,6 +227,11 @@
 .groupLabel {
   color: #d1d5db;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 
 .groupSummary {
@@ -305,10 +320,20 @@
   white-space: nowrap;
   max-width: 100%;
   display: block;
+  flex: 1;
+  min-width: 0;
 }
 
 .linkBtn:hover {
   text-decoration: underline;
+}
+
+.tableCopyBtn {
+  color: #6b7280;
+}
+
+.tableCopyBtn:hover {
+  color: #d1d5db;
 }
 
 .folderBtn {

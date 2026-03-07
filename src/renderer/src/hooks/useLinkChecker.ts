@@ -71,11 +71,7 @@ export function useLinkChecker() {
       // Update step progress for real-time updates
       updateStepProgress(step)
     })
-    const unsubCancelled = window.electronAPI.onCancelled(() => {
-      // Reset cancellation state when backend confirms cancellation is complete
-      setCancelling(false)
-    })
-    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubStepUpdate, unsubCancelled]
+    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubStepUpdate]
   }
 
   async function startCheck() {

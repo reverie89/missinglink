@@ -11,6 +11,7 @@ import {
 } from '../store/useAppStore'
 import { ErrorCategory, isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
+import { CopyActionButton } from './CopyActionButton'
 import styles from './ReportTable.module.css'
 
 const ROW_HEIGHT = 40
@@ -158,20 +159,30 @@ function GroupRow({
           >
             {isExpanded ? '▼' : '▶'}
           </button>
-          {group.pageUrl ? (
-            <button
-              className={styles.linkBtn}
-              onClick={(e) => {
-                e.stopPropagation()
-                window.electronAPI.openExternal(group.pageUrl)
-              }}
-              title={`Open ${group.pageUrl}`}
-            >
-              {group.title}
-            </button>
-          ) : (
-            <span className={styles.groupLabel}>{group.title}</span>
-          )}
+          <div className={styles.pageCellContent}>
+            {group.pageUrl ? (
+              <button
+                className={styles.linkBtn}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  window.electronAPI.openExternal(group.pageUrl)
+                }}
+                title={`Open ${group.pageUrl}`}
+              >
+                {group.title}
+              </button>
+            ) : (
+              <span className={styles.groupLabel}>{group.title}</span>
+            )}
+            {group.key !== DIRECT_CHECKS_GROUP_KEY && (
+              <CopyActionButton
+                value={group.title}
+                label={group.pageUrl ? 'Copy Page URL' : 'Copy Page'}
+                className={styles.tableCopyBtn}
+                stopPropagation
+              />
+            )}
+          </div>
         </div>
       )}
 
@@ -227,11 +238,13 @@ function ResultRow({
   const screenshotPending =
     needsScreenshot &&
     !result.screenshotPath &&
-    result.currentStep !== LinkCheckStep.COMPLETE
+    result.currentStep !== LinkCheckStep.COMPLETE &&
+    result.currentStep !== LinkCheckStep.SCREENSHOT_COMPLETE
   const screenshotFailed =
     needsScreenshot &&
     !result.screenshotPath &&
-    result.currentStep === LinkCheckStep.COMPLETE
+    (result.currentStep === LinkCheckStep.COMPLETE ||
+      result.currentStep === LinkCheckStep.SCREENSHOT_COMPLETE)
 
   return (
     <div className={rowClassName} style={style}>
@@ -254,16 +267,24 @@ function ResultRow({
       )}
 
       <div className={`${styles.cell} ${styles.cellUrl} ${styles.childLinkCell}`} title={result.url}>
-        <button
-          className={styles.linkBtn}
-          onClick={(e) => {
-            e.stopPropagation()
-            window.electronAPI.openExternal(result.url)
-          }}
-          title={`Open ${result.url}`}
-        >
-          {result.url}
-        </button>
+        <div className={styles.linkCellContent}>
+          <button
+            className={styles.linkBtn}
+            onClick={(e) => {
+              e.stopPropagation()
+              window.electronAPI.openExternal(result.url)
+            }}
+            title={`Open ${result.url}`}
+          >
+            {result.url}
+          </button>
+          <CopyActionButton
+            value={result.url}
+            label="Copy Link URL"
+            className={styles.tableCopyBtn}
+            stopPropagation
+          />
+        </div>
       </div>
 
       <div className={`${styles.cell} ${styles.cellStatus}`}>

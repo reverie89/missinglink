@@ -15,6 +15,7 @@ import {
   clearAllScreenshots,
 } from '../services/screenshotService'
 import { exportToCsv } from '../services/exportService'
+const SCREENSHOT_CAPTURE_TIMEOUT_MS = 15_000
 
 // Global cancellation state management
 let currentAbortController: AbortController | null = null
@@ -95,6 +96,33 @@ const sendStepUpdate = (step: StepUpdate, signal: AbortSignal): void => {
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_STEP_UPDATE, step)
 }
 
+const getErrorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err)
+
+const finalizeScreenshotAsFailed = (
+  result: LinkCheckResult,
+  signal: AbortSignal,
+  errorMessage: string,
+): void => {
+  if (signal.aborted) return
+
+  result.screenshotCaptureError = errorMessage
+  sendStepUpdate(
+    {
+      url: result.url,
+      checkedAt: result.checkedAt,
+      foundOnPage: result.foundOnPage,
+      sn: result.sn,
+      step: LinkCheckStep.SCREENSHOT_COMPLETE,
+      screenshotCaptureError: result.screenshotCaptureError,
+    },
+    signal
+  )
+
+  result.currentStep = LinkCheckStep.COMPLETE
+  if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+}
+
 const emitResultWithProgressiveScreenshot = async (
   result: LinkCheckResult,
   signal: AbortSignal,
@@ -104,7 +132,7 @@ const emitResultWithProgressiveScreenshot = async (
   await waitForResumeCallback()
   if (signal.aborted) return
 
-  result.sn = nextSn
+  if (result.sn == null) result.sn = nextSn
   result.currentStep =
     isBroken(result.errorCategory) || isWarning(result.errorCategory)
       ? LinkCheckStep.HTTP_COMPLETE
@@ -139,8 +167,23 @@ const emitResultWithProgressiveScreenshot = async (
   for (const pageToShot of candidates) {
     await waitForResumeCallback()
     if (signal.aborted) return
+    const attemptController = new AbortController()
+    const attemptSignal = AbortSignal.any([signal, attemptController.signal])
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
     try {
-      const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          attemptController.abort()
+          const timeoutError = new Error(`Timed out after ${SCREENSHOT_CAPTURE_TIMEOUT_MS}ms`)
+          timeoutError.name = 'TimeoutError'
+          reject(timeoutError)
+        }, SCREENSHOT_CAPTURE_TIMEOUT_MS)
+      })
+
+      const capture = await Promise.race([
+        captureScreenshot(pageToShot, String(result.sn), result.url, attemptSignal),
+        timeoutPromise,
+      ])
       if (signal.aborted) return
       result.screenshotPath = capture.outputPath
       if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
@@ -162,9 +205,14 @@ const emitResultWithProgressiveScreenshot = async (
       break
     } catch (err) {
       if (signal.aborted) return
-      const message = err instanceof Error ? err.message : String(err)
+      const message =
+        err instanceof Error && err.name === 'TimeoutError'
+          ? err.message
+          : getErrorMessage(err)
       lastScreenshotError = `Failed on ${pageToShot}: ${message}`
       console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId)
     }
   }
 
@@ -218,12 +266,19 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
         sendStepUpdate(step, signal)
       },
       onResult: (result: LinkCheckResult) => {
+        const nextSn = ++snCounter
+        if (result.sn == null) result.sn = nextSn
         const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, ++snCounter, waitForResumeCallback)
+          emitResultWithProgressiveScreenshot(result, signal, nextSn, waitForResumeCallback)
         )
           .catch((err) => {
             if (!signal.aborted) {
               console.error('[handlers] screenshot flow error:', err)
+              finalizeScreenshotAsFailed(
+                result,
+                signal,
+                `Unexpected screenshot flow failure: ${getErrorMessage(err)}`
+              )
             }
           })
           .finally(() => {
@@ -246,6 +301,9 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
       void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
     } else {
       await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    }
+    if (signal.aborted && !win.isDestroyed()) {
+      win.webContents.send(IpcChannels.CHECK_CANCELLED)
     }
   }
 })
@@ -279,12 +337,19 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
         sendStepUpdate(step, signal)
       },
       onResult: (result: LinkCheckResult) => {
+        const nextSn = ++snCounter
+        if (result.sn == null) result.sn = nextSn
         const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, ++snCounter, waitForResumeCallback)
+          emitResultWithProgressiveScreenshot(result, signal, nextSn, waitForResumeCallback)
         )
           .catch((err) => {
             if (!signal.aborted) {
               console.error('[handlers] screenshot flow error:', err)
+              finalizeScreenshotAsFailed(
+                result,
+                signal,
+                `Unexpected screenshot flow failure: ${getErrorMessage(err)}`
+              )
             }
           })
           .finally(() => {
@@ -308,6 +373,9 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
     } else {
       await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
     }
+    if (signal.aborted && !win.isDestroyed()) {
+      win.webContents.send(IpcChannels.CHECK_CANCELLED)
+    }
   }
 })
 
@@ -316,10 +384,6 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
   // Use the new cancellation system
   cancelCurrentOperation()
   closeBrowser()
-  // Emit cancellation event to frontend to reset UI state
-  if (!win.isDestroyed()) {
-    win.webContents.send(IpcChannels.CHECK_CANCELLED)
-  }
 })
 
   // ── PAUSE/RESUME ──────────────────────────────────────────────────────────
