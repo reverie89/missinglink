@@ -120,6 +120,10 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
   let snCounter = 0
   const pendingScreenshotTasks = new Set<Promise<void>>()
   const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
+  const onAbort = () => {
+    void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
 
   try {
     await checkLinks(urls, {
@@ -146,14 +150,21 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
         pendingScreenshotTasks.add(task)
       },
     })
-    await Promise.allSettled([...pendingScreenshotTasks])
-    await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    if (!signal.aborted) {
+      await Promise.allSettled([...pendingScreenshotTasks])
+    }
   } catch (err) {
     if (!signal.aborted) {
       console.error('[handlers] checkLinks error:', err)
     }
   } finally {
+    signal.removeEventListener('abort', onAbort)
     await closeBrowser()
+    if (signal.aborted) {
+      void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    } else {
+      await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    }
   }
 })
 
@@ -168,6 +179,10 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
   let snCounter = 0
   const pendingScreenshotTasks = new Set<Promise<void>>()
   const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
+  const onAbort = () => {
+    void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
 
   try {
     await crawlSite(startUrl, {
@@ -194,14 +209,21 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
         pendingScreenshotTasks.add(task)
       },
     })
-    await Promise.allSettled([...pendingScreenshotTasks])
-    await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    if (!signal.aborted) {
+      await Promise.allSettled([...pendingScreenshotTasks])
+    }
   } catch (err) {
     if (!signal.aborted) {
       console.error('[handlers] crawlSite error:', err)
     }
   } finally {
+    signal.removeEventListener('abort', onAbort)
     await closeBrowser()
+    if (signal.aborted) {
+      void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    } else {
+      await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    }
   }
 })
 

@@ -173,22 +173,24 @@ async function annotateHighlight(
   imgY: number,
   w: number,
   h: number,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
+  throwIfAborted(signal)
   const image = await Jimp.read(jpegBuffer)
   const red = 0xef4444ff   // #ef4444 fully opaque for border
   const redFill = 0xef444426  // ~15% alpha fill
   const redGlow = 0xef444459  // ~35% alpha glow
 
   // Outer glow rect (10px outset left/right/bottom only; no upward bleed)
-  drawFilledRect(image, Math.max(0, imgX - 10), imgY, w + 20, h + 10, redGlow)
+  drawFilledRect(image, Math.max(0, imgX - 10), imgY, w + 20, h + 10, redGlow, signal)
   // Inner fill
-  drawFilledRect(image, imgX, imgY, w, h, redFill)
+  drawFilledRect(image, imgX, imgY, w, h, redFill, signal)
   // 4px border
-  drawBorderRect(image, imgX, imgY, w, h, red, 4)
+  drawBorderRect(image, imgX, imgY, w, h, red, 4, signal)
 
   // "Broken Link" label background — anchored to top of highlight box
   const labelY = imgY
-  drawFilledRect(image, imgX, labelY - 19, 100, 22, red)
+  drawFilledRect(image, imgX, labelY - 19, 100, 22, red, signal)
 
   // Text via built-in jimp font — non-fatal: box/border are the critical annotation
   try {
@@ -201,9 +203,18 @@ async function annotateHighlight(
   return image.getBufferAsync(Jimp.MIME_JPEG)
 }
 
-function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number, color: number): void {
+function drawFilledRect(
+  image: Jimp,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  signal?: AbortSignal
+): void {
   const { width, height } = image.bitmap
   for (let py = y; py < Math.min(y + h, height); py++) {
+    if (py % 8 === 0) throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       // Alpha blend onto existing pixel
       const src = Jimp.intToRGBA(color)
@@ -220,9 +231,19 @@ function drawFilledRect(image: Jimp, x: number, y: number, w: number, h: number,
   }
 }
 
-function drawBorderRect(image: Jimp, x: number, y: number, w: number, h: number, color: number, thickness: number): void {
+function drawBorderRect(
+  image: Jimp,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  thickness: number,
+  signal?: AbortSignal
+): void {
   const { width, height } = image.bitmap
   for (let t = 0; t < thickness; t++) {
+    throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       if (y + t < height) image.setPixelColor(color, px, y + t)
       if (y + h - 1 - t >= 0 && y + h - 1 - t < height) image.setPixelColor(color, px, y + h - 1 - t)
@@ -256,6 +277,7 @@ async function writeCapture(
     
     // Find magenta marker (top-left) - BGRA layout: [B, G, R, A] — magenta = B≈255, G≈0, R≈255
     outerMagenta: for (let py = 0; py < imgH; py++) {
+      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
       for (let px = 0; px < imgW; px++) {
         const i = (py * imgW + px) * 4
         if (raw[i] > 200 && raw[i + 1] < 30 && raw[i + 2] > 200) {
@@ -268,6 +290,7 @@ async function writeCapture(
     
     // Find cyan marker (bottom-right) - BGRA layout: [B, G, R, A] — cyan = B≈255, G≈255, R≈0
     outerCyan: for (let py = 0; py < imgH; py++) {
+      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
       for (let px = 0; px < imgW; px++) {
         const i = (py * imgW + px) * 4
         if (raw[i] > 200 && raw[i + 1] > 200 && raw[i + 2] < 30) {
@@ -305,8 +328,11 @@ async function writeCapture(
     }
     
     try {
-      buffer = await annotateHighlight(buffer, imgX, imgY, w, h)
+      buffer = await annotateHighlight(buffer, imgX, imgY, w, h, signal)
     } catch (err) {
+      if (signal?.aborted || (err as Error).name === 'AbortError') {
+        throw createAbortError()
+      }
       annotationError = (err as Error).message ?? String(err)
     }
   }

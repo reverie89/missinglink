@@ -328,6 +328,10 @@ export async function checkLinks(urls: string[], options: CheckOptions): Promise
 
   // Global limiter
   const globalLimiter = new Bottleneck({ maxConcurrent: GLOBAL_CONCURRENCY })
+  const onAbort = () => {
+    void globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
 
   // Per-domain child limiters
   const domainLimiters = new Map<string, Bottleneck>()
@@ -375,8 +379,11 @@ export async function checkLinks(urls: string[], options: CheckOptions): Promise
     })
   })
 
-  await Promise.allSettled(tasks)
-
-  // Clean up limiters
-  await globalLimiter.stop({ dropWaitingJobs: true })
+  try {
+    await Promise.allSettled(tasks)
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    // Clean up limiters
+    await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
 }
