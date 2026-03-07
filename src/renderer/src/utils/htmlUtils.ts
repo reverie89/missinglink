@@ -9,7 +9,6 @@ export function escapeHtml(html: string): string {
     .replace(/</g, '<')
     .replace(/>/g, '>')
     .replace(/"/g, '"')
-    .replace(/'/g, '&#39;')
 }
 
 /**

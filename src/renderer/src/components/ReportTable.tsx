@@ -9,6 +9,11 @@ const ROW_HEIGHT = 40
 
 function StatusBadge({ result }: { result: LinkCheckResult }) {
   const { errorCategory, status } = result
+  const isPending = !status && errorCategory === ErrorCategory.OK
+
+  if (isPending) {
+    return <span className={styles.badgePending}>… Processing</span>
+  }
 
   if (isBroken(errorCategory)) {
     const label = status != null ? String(status) : errorCategory.replace('_', ' ')
@@ -24,7 +29,7 @@ function StatusBadge({ result }: { result: LinkCheckResult }) {
     return <span className={styles.badgeRedirect}>→ {status}</span>
   }
 
-  return <span className={styles.badgeOk}>✓ {status}</span>
+  return <span className={styles.badgeOk}>✓ {status ?? 'OK'}</span>
 }
 
 function SortIndicator({ col, activeCol, dir }: { col: string; activeCol: string | null; dir: 'asc' | 'desc' }) {
@@ -78,10 +83,14 @@ function ResultRow({
   const isRowChecked = checkedRows.has(`${result.url}:${result.checkedAt}`)
   
   const rowClassName = `${styles.row} ${rowClass} ${isRowChecked ? styles.rowChecked : ''}`
+  const needsScreenshot = isBroken(result.errorCategory) || isWarning(result.errorCategory)
+  const screenshotPending =
+    needsScreenshot &&
+    !result.screenshotPath
 
   const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     e.stopPropagation()
-    toggleRowCheck(result.url, result.checkedAt)
+    toggleRowCheck(result.url, Number(result.checkedAt))
   }
 
   const crawledUrl = result.foundOnPage
@@ -134,7 +143,9 @@ function ResultRow({
       </div>
 
       <div className={`${styles.cell} ${styles.cellStatus}`}>
-        <StatusBadge result={result} />
+        <div className={styles.statusContainer}>
+          <StatusBadge result={result} />
+        </div>
       </div>
       <div className={`${styles.cell} ${styles.cellTime}`}>
         {result.responseTime != null ? `${result.responseTime}ms` : '—'}
@@ -152,7 +163,10 @@ function ResultRow({
           >
             View
           </button>
-        ) : isBroken(result.errorCategory) ? 'N/A' : '—'}
+        ) : screenshotPending ? 'Pending…' : needsScreenshot ? 'N/A' : '—'}
+      </div>
+      <div className={`${styles.cell} ${styles.cellTimestamp}`} title={new Date(result.checkedAt).toLocaleString()}>
+        {new Date(result.checkedAt).toLocaleTimeString()}
       </div>
     </div>
   )
@@ -273,6 +287,13 @@ export function ReportTable() {
         </div>
         <div className={`${styles.headerCell} ${styles.cellScreenshot}`}>
           Screenshot
+        </div>
+        <div
+          className={`${styles.headerCell} ${styles.cellTimestamp}`}
+          onClick={() => toggleSort('checkedAt')}
+          title="Sort by check time"
+        >
+          Checked At <SortIndicator col="checkedAt" activeCol={sortColumn} dir={sortDirection} />
         </div>
       </div>
 

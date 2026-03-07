@@ -19,6 +19,7 @@ export interface ElectronAPI {
   // Event subscriptions — return an unsubscribe function
   onProgress: (callback: (data: ProgressUpdate) => void) => () => void
   onResult: (callback: (result: LinkCheckResult) => void) => () => void
+  onStepUpdate: (callback: (step: import('../shared/types').StepUpdate) => void) => () => void
   onCancelled: (callback: () => void) => () => void
   onExportStatus: (callback: (status: 'completed' | 'canceled' | 'error', message?: string) => void) => () => void
 }
@@ -53,6 +54,12 @@ const api: ElectronAPI = {
     const handler = (_event: Electron.IpcRendererEvent, result: LinkCheckResult) => callback(result)
     ipcRenderer.on(IpcChannels.CHECK_RESULT, handler)
     return () => ipcRenderer.removeListener(IpcChannels.CHECK_RESULT, handler)
+  },
+
+  onStepUpdate: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, step: import('../shared/types').StepUpdate) => callback(step)
+    ipcRenderer.on(IpcChannels.CHECK_STEP_UPDATE, handler)
+    return () => ipcRenderer.removeListener(IpcChannels.CHECK_STEP_UPDATE, handler)
   },
 
   onExportStatus: (callback) => {

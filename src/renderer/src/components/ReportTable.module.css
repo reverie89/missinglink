@@ -136,13 +136,16 @@
 .cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
 .cellFoundOn    { width: 200px; flex-shrink: 0; color: #6b7280; font-size: 0.78rem; }
 .cellStatus     { width: 120px; flex-shrink: 0; }
+.statusContainer { display: flex; flex-direction: column; }
 .cellTime       { width: 80px; flex-shrink: 0; color: #6b7280; text-align: right; }
 .cellScreenshot { width: 90px; flex-shrink: 0; text-align: center; }
+.cellTimestamp  { width: 110px; flex-shrink: 0; color: #6b7280; text-align: right; font-family: monospace; }
 
 .badgeBroken  { color: #f87171; font-size: 0.8rem; }
 .badgeWarning { color: #fbbf24; font-size: 0.8rem; }
 .badgeRedirect{ color: #60a5fa; font-size: 0.8rem; }
 .badgeOk      { color: #34d399; font-size: 0.8rem; }
+.badgePending { color: #9ca3af; font-size: 0.8rem; }
 
 .screenshotBtn {
   background: #1f2937;
@@ -255,7 +258,8 @@
 .rowChecked .badgeBroken,
 .rowChecked .badgeWarning,
 .rowChecked .badgeRedirect,
-.rowChecked .badgeOk {
+.rowChecked .badgeOk,
+.rowChecked .badgePending {
   text-decoration: line-through;
   opacity: 0.7;
 }

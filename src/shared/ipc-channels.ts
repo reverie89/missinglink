@@ -15,6 +15,9 @@ export const IpcChannels = {
   // Main → Renderer: a single URL result is ready
   CHECK_RESULT: 'check-result',
 
+  // Main → Renderer: step-by-step updates during link checking
+  CHECK_STEP_UPDATE: 'check-step-update',
+
   // Main → Renderer: cancellation is complete
   CHECK_CANCELLED: 'check-cancelled',
 

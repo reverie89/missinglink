@@ -1,4 +1,4 @@
-import type { LinkCheckResult, ProgressUpdate } from '../../shared/types'
+import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../shared/types'
 
 export interface ElectronAPI {
   checkUrls: (urls: string[]) => Promise<void>
@@ -9,8 +9,10 @@ export interface ElectronAPI {
   getScreenshot: (filePath: string) => Promise<string>
   openExternal: (url: string) => Promise<void>
   openScreenshotsFolder: () => Promise<void>
+  clearScreenshots: () => Promise<void>
   onProgress: (callback: (data: ProgressUpdate) => void) => () => void
   onResult: (callback: (result: LinkCheckResult) => void) => () => void
+  onStepUpdate: (callback: (step: StepUpdate) => void) => () => void
   onCancelled: (callback: () => void) => () => void
   onExportStatus: (callback: (status: 'completed' | 'canceled' | 'error', message?: string) => void) => () => void
 }

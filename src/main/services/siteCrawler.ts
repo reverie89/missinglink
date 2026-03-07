@@ -1,11 +1,13 @@
 import Bottleneck from 'bottleneck'
 import {
   ErrorCategory,
+  LinkCheckStep,
   isBroken,
   isWarning,
   type ErrorDetails,
   type LinkCheckResult,
   type ProgressUpdate,
+  type StepUpdate,
 } from '../../shared/types'
 import { getRandomProfile } from '../utils/browserProfiles'
 
@@ -19,6 +21,7 @@ const PER_DOMAIN_MIN_TIME = 500
 interface CrawlCheckOptions {
   onProgress: (update: ProgressUpdate) => void
   onResult: (result: LinkCheckResult) => void | Promise<void>
+  onStepUpdate?: (step: StepUpdate) => void | Promise<void>
   signal: AbortSignal
 }
 
@@ -167,8 +170,12 @@ async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Prom
   }
 }
 
-function pageResultToLinkResult(url: string, fetched: PageFetchResult, foundOnPage?: string): LinkCheckResult {
-  const checkedAt = new Date().toISOString()
+function pageResultToLinkResult(
+  url: string,
+  fetched: PageFetchResult,
+  checkedAt: string,
+  foundOnPage?: string
+): LinkCheckResult {
 
   // Network-level errors
   if (fetched.errorCategory) {
@@ -203,6 +210,36 @@ function pageResultToLinkResult(url: string, fetched: PageFetchResult, foundOnPa
 
   const category = isRedirected ? ErrorCategory.REDIRECT : ErrorCategory.OK
   return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: category, errorDetails: buildErrorDetails(category, `${status} ${statusText}`), checkedAt, foundOnPage }
+}
+
+function buildHttpCompleteStep(
+  url: string,
+  checkedAt: string,
+  fetched: PageFetchResult,
+  foundOnPage?: string
+): StepUpdate {
+  if (fetched.errorCategory) {
+    return {
+      url,
+      checkedAt,
+      foundOnPage,
+      step: LinkCheckStep.HTTP_COMPLETE,
+      status: fetched.status ?? undefined,
+      statusText: fetched.statusText,
+      errorCategory: fetched.errorCategory,
+      errorDetails: buildErrorDetails(fetched.errorCategory, fetched.rawError ?? ''),
+    }
+  }
+
+  return {
+    url,
+    checkedAt,
+    foundOnPage,
+    step: LinkCheckStep.HTTP_COMPLETE,
+    responseTime: fetched.responseTime,
+    status: fetched.status ?? undefined,
+    statusText: fetched.statusText,
+  }
 }
 
 // ── Sitemap discovery ─────────────────────────────────────────────────────────
@@ -268,7 +305,7 @@ async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promi
 // ── Main crawl function ───────────────────────────────────────────────────────
 
 export async function crawlSite(startUrl: string, options: CrawlCheckOptions): Promise<void> {
-  const { onProgress, onResult, signal } = options
+  const { onProgress, onResult, onStepUpdate, signal } = options
 
   let parsedStart: URL
   try {
@@ -368,6 +405,16 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
     if (crawled.has(pageUrl)) continue
     crawled.add(pageUrl)
     pagesCrawled++
+    const checkedAt = new Date().toISOString()
+
+    if (onStepUpdate) {
+      await onStepUpdate({
+        url: pageUrl,
+        checkedAt,
+        foundOnPage,
+        step: LinkCheckStep.HTTP_REQUEST,
+      })
+    }
 
     const fetched = await getDomainLimiter(startHostname).schedule(async () => {
       if (signal.aborted) return null
@@ -376,7 +423,11 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
     if (!fetched || signal.aborted) break
 
-    const result = pageResultToLinkResult(pageUrl, fetched, foundOnPage)
+    if (onStepUpdate) {
+      await onStepUpdate(buildHttpCompleteStep(pageUrl, checkedAt, fetched, foundOnPage))
+    }
+
+    const result = pageResultToLinkResult(pageUrl, fetched, checkedAt, foundOnPage)
     await emitResult(result)
     if (signal.aborted) break
     emitProgress(pageUrl)
@@ -416,10 +467,23 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
     const domain = extractDomain(url)
     return getDomainLimiter(domain).schedule(async () => {
       if (signal.aborted) return
+      const checkedAt = new Date().toISOString()
+
+      if (onStepUpdate) {
+        await onStepUpdate({
+          url,
+          checkedAt,
+          foundOnPage,
+          step: LinkCheckStep.HTTP_REQUEST,
+        })
+      }
 
       const fetched = await fetchPage(url, signal)
       if (signal.aborted) return
-      const result = pageResultToLinkResult(url, fetched, foundOnPage)
+      if (onStepUpdate) {
+        await onStepUpdate(buildHttpCompleteStep(url, checkedAt, fetched, foundOnPage))
+      }
+      const result = pageResultToLinkResult(url, fetched, checkedAt, foundOnPage)
       await emitResult(result)
       if (signal.aborted) return
       emitProgress(url)

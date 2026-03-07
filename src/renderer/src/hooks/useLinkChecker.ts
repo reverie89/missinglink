@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { isBroken } from '../../../shared/types'
-import type { LinkCheckResult, ProgressUpdate } from '../../../shared/types'
+import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../../shared/types'
 import '../electron.d.ts'
 
 /**
@@ -26,7 +26,8 @@ export function useLinkChecker() {
     addUrlCheckResult,
     addCrawlResult,
     urlCheckResults,
-    crawlResults
+    crawlResults,
+    updateStepProgress
   } = useAppStore()
   const unsubscribeRefs = useRef<Array<() => void>>([])
 
@@ -57,11 +58,15 @@ export function useLinkChecker() {
         addCrawlResult(result)
       }
     })
+    const unsubStepUpdate = window.electronAPI.onStepUpdate((step: StepUpdate) => {
+      // Update step progress for real-time updates
+      updateStepProgress(step)
+    })
     const unsubCancelled = window.electronAPI.onCancelled(() => {
       // Reset cancellation state when backend confirms cancellation is complete
       setCancelling(false)
     })
-    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubCancelled]
+    unsubscribeRefs.current = [unsubProgress, unsubResult, unsubStepUpdate, unsubCancelled]
   }
 
   async function startCheck() {

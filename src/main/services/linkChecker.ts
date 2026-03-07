@@ -6,6 +6,7 @@ import {
   type ErrorDetails,
   type LinkCheckResult,
   type ProgressUpdate,
+  LinkCheckStep,
 } from '../../shared/types'
 import { getRandomProfile } from '../utils/browserProfiles'
 
@@ -19,6 +20,7 @@ const PER_DOMAIN_MIN_TIME = 500 // ms between requests to same domain
 interface CheckOptions {
   onProgress: (update: ProgressUpdate) => void
   onResult: (result: LinkCheckResult) => void | Promise<void>
+  onStepUpdate: (step: import('../../shared/types').StepUpdate) => void | Promise<void>
   signal: AbortSignal
 }
 
@@ -91,13 +93,26 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkCheckResult> {
+async function checkSingleUrl(url: string, signal: AbortSignal, onStepUpdate?: (step: import('../../shared/types').StepUpdate) => void | Promise<void>): Promise<LinkCheckResult> {
   const start = Date.now()
   const checkedAt = new Date().toISOString()
 
   const attempt = async (retryCount: number): Promise<LinkCheckResult> => {
     let response: Response
     let finalUrl = url
+
+    // Emit HTTP request started step
+    if (onStepUpdate) {
+      onStepUpdate({
+        url,
+        checkedAt,
+        step: LinkCheckStep.HTTP_REQUEST,
+        status: undefined,
+        statusText: undefined,
+        errorCategory: undefined,
+        errorDetails: undefined,
+      })
+    }
 
     try {
       response = await fetch(url, {
@@ -119,6 +134,18 @@ async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkChe
           return attempt(retryCount + 1)
         }
         const category = ErrorCategory.TIMEOUT
+        // Emit HTTP complete step with timeout error
+        if (onStepUpdate) {
+          onStepUpdate({
+            url,
+            checkedAt,
+            step: LinkCheckStep.HTTP_COMPLETE,
+            status: undefined,
+            statusText: 'Timeout',
+            errorCategory: category,
+            errorDetails: buildErrorDetails(category, 'Request timed out'),
+          })
+        }
         return {
           url,
           status: null,
@@ -132,6 +159,18 @@ async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkChe
 
       if (errMsg.includes('ERR_TOO_MANY_REDIRECTS') || errMsg.includes('redirect')) {
         const category = ErrorCategory.REDIRECT_LOOP
+        // Emit HTTP complete step with redirect loop error
+        if (onStepUpdate) {
+          onStepUpdate({
+            url,
+            checkedAt,
+            step: LinkCheckStep.HTTP_COMPLETE,
+            status: undefined,
+            statusText: 'Redirect Loop',
+            errorCategory: category,
+            errorDetails: buildErrorDetails(category, errMsg),
+          })
+        }
         return {
           url,
           status: null,
@@ -150,6 +189,18 @@ async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkChe
       }
 
       const category = ErrorCategory.NETWORK_ERROR
+      // Emit HTTP complete step with network error
+      if (onStepUpdate) {
+        onStepUpdate({
+          url,
+          checkedAt,
+          step: LinkCheckStep.HTTP_COMPLETE,
+          status: undefined,
+          statusText: 'Network Error',
+          errorCategory: category,
+          errorDetails: buildErrorDetails(category, errMsg),
+        })
+      }
       return {
         url,
         status: null,
@@ -164,6 +215,20 @@ async function checkSingleUrl(url: string, signal: AbortSignal): Promise<LinkChe
     const responseTime = Date.now() - start
     const { status } = response
     const statusText = response.statusText || String(status)
+
+    // Emit HTTP complete step with successful response
+    if (onStepUpdate) {
+      onStepUpdate({
+        url,
+        checkedAt,
+        step: LinkCheckStep.HTTP_COMPLETE,
+        responseTime,
+        status,
+        statusText,
+        errorCategory: undefined,
+        errorDetails: undefined,
+      })
+    }
 
     // Classify by status code
     if (status >= 200 && status < 300) {
@@ -289,7 +354,7 @@ export async function checkLinks(urls: string[], options: CheckOptions): Promise
     return limiter.schedule(async () => {
       if (signal.aborted) return
 
-      const result = await checkSingleUrl(url, signal)
+      const result = await checkSingleUrl(url, signal, options.onStepUpdate)
       if (signal.aborted) return
 
       checked++

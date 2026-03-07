@@ -1,9 +1,10 @@
 import { ipcMain, dialog, BrowserWindow, shell } from 'electron'
 import path from 'path'
 import fs from 'fs'
+import Bottleneck from 'bottleneck'
 import { IpcChannels } from '../../shared/ipc-channels'
-import { isBroken } from '../../shared/types'
-import type { LinkCheckResult } from '../../shared/types'
+import { isBroken, isWarning, LinkCheckStep } from '../../shared/types'
+import type { LinkCheckResult, StepUpdate } from '../../shared/types'
 import { checkLinks } from '../services/linkChecker'
 import { crawlSite } from '../services/siteCrawler'
 import {
@@ -32,6 +33,82 @@ function cancelCurrentOperation(): void {
 }
 
 export function registerIpcHandlers(win: BrowserWindow): void {
+const sendStepUpdate = (step: StepUpdate, signal: AbortSignal): void => {
+  if (signal.aborted) return
+  if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_STEP_UPDATE, step)
+}
+
+const emitResultWithProgressiveScreenshot = async (
+  result: LinkCheckResult,
+  signal: AbortSignal,
+  nextSn: number
+): Promise<void> => {
+  if (signal.aborted) return
+
+  result.sn = nextSn
+  result.currentStep =
+    isBroken(result.errorCategory) || isWarning(result.errorCategory)
+      ? LinkCheckStep.HTTP_COMPLETE
+      : LinkCheckStep.COMPLETE
+  if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+
+  if (!isBroken(result.errorCategory) && !isWarning(result.errorCategory)) {
+    return
+  }
+
+  sendStepUpdate(
+    {
+      url: result.url,
+      checkedAt: result.checkedAt,
+      foundOnPage: result.foundOnPage,
+      sn: result.sn,
+      step: LinkCheckStep.SCREENSHOT_START,
+      status: result.status ?? undefined,
+      statusText: result.statusText,
+      responseTime: result.responseTime ?? undefined,
+      errorCategory: result.errorCategory,
+      errorDetails: result.errorDetails,
+    },
+    signal
+  )
+
+  const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
+    typeof v === 'string' && arr.indexOf(v) === i
+  )
+
+  for (const pageToShot of candidates) {
+    if (signal.aborted) return
+    try {
+      const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
+      if (signal.aborted) return
+      result.screenshotPath = capture.outputPath
+      if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
+      if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
+      sendStepUpdate(
+        {
+          url: result.url,
+          checkedAt: result.checkedAt,
+          foundOnPage: result.foundOnPage,
+          sn: result.sn,
+          step: LinkCheckStep.SCREENSHOT_COMPLETE,
+          screenshotPath: result.screenshotPath,
+          screenshotAnnotationError: result.screenshotAnnotationError,
+          targetElementHtml: result.targetElementHtml,
+        },
+        signal
+      )
+      break
+    } catch (err) {
+      if (signal.aborted) return
+      console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
+    }
+  }
+
+  if (signal.aborted) return
+  result.currentStep = LinkCheckStep.COMPLETE
+  if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+}
+
 // ── CHECK_URLS ─────────────────────────────────────────────────────────────
 ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
   // Create a new abort signal for this operation
@@ -41,6 +118,8 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
   await closeBrowser()
   
   let snCounter = 0
+  const pendingScreenshotTasks = new Set<Promise<void>>()
+  const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
 
   try {
     await checkLinks(urls, {
@@ -49,34 +128,26 @@ ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
         if (signal.aborted) return
         if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
       },
-      onResult: async (result: LinkCheckResult) => {
-        if (signal.aborted) return
-        result.sn = ++snCounter
-
-        // Take a screenshot for broken links
-        if (isBroken(result.errorCategory) && !signal.aborted) {
-          const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
-            typeof v === 'string' && arr.indexOf(v) === i
-          )
-          for (const pageToShot of candidates) {
-            if (signal.aborted) return
-            try {
-              const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
-              if (signal.aborted) return
-              result.screenshotPath = capture.outputPath
-              if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
-              if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
-              break
-            } catch (err) {
-              if (signal.aborted) return
-              console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
+      onStepUpdate: (step) => {
+        sendStepUpdate(step, signal)
+      },
+      onResult: (result: LinkCheckResult) => {
+        const task = screenshotLimiter.schedule(() =>
+          emitResultWithProgressiveScreenshot(result, signal, ++snCounter)
+        )
+          .catch((err) => {
+            if (!signal.aborted) {
+              console.error('[handlers] screenshot flow error:', err)
             }
-          }
-        }
-        if (signal.aborted) return
-        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+          })
+          .finally(() => {
+            pendingScreenshotTasks.delete(task)
+          })
+        pendingScreenshotTasks.add(task)
       },
     })
+    await Promise.allSettled([...pendingScreenshotTasks])
+    await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
   } catch (err) {
     if (!signal.aborted) {
       console.error('[handlers] checkLinks error:', err)
@@ -95,6 +166,8 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
   await closeBrowser()
   
   let snCounter = 0
+  const pendingScreenshotTasks = new Set<Promise<void>>()
+  const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
 
   try {
     await crawlSite(startUrl, {
@@ -103,33 +176,26 @@ ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
         if (signal.aborted) return
         if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
       },
-      onResult: async (result: LinkCheckResult) => {
-        if (signal.aborted) return
-        result.sn = ++snCounter
-
-        if (isBroken(result.errorCategory) && !signal.aborted) {
-          const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
-            typeof v === 'string' && arr.indexOf(v) === i
-          )
-          for (const pageToShot of candidates) {
-            if (signal.aborted) return
-            try {
-              const capture = await captureScreenshot(pageToShot, String(result.sn), result.url, signal)
-              if (signal.aborted) return
-              result.screenshotPath = capture.outputPath
-              if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
-              if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
-              break
-            } catch (err) {
-              if (signal.aborted) return
-              console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
+      onStepUpdate: (step) => {
+        sendStepUpdate(step, signal)
+      },
+      onResult: (result: LinkCheckResult) => {
+        const task = screenshotLimiter.schedule(() =>
+          emitResultWithProgressiveScreenshot(result, signal, ++snCounter)
+        )
+          .catch((err) => {
+            if (!signal.aborted) {
+              console.error('[handlers] screenshot flow error:', err)
             }
-          }
-        }
-        if (signal.aborted) return
-        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
+          })
+          .finally(() => {
+            pendingScreenshotTasks.delete(task)
+          })
+        pendingScreenshotTasks.add(task)
       },
     })
+    await Promise.allSettled([...pendingScreenshotTasks])
+    await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
   } catch (err) {
     if (!signal.aborted) {
       console.error('[handlers] crawlSite error:', err)
