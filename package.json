@@ -25,14 +25,17 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@electron/get": "^4.0.2",
     "@tanstack/react-virtual": "^3.10.9",
     "bottleneck": "^2.19.5",
     "csv-parse": "^5.5.6",
-    "electron-store": "^10.0.0",
-    "jimp": "^0.22.10",
+    "electron-store": "^11.0.2",
+    "global-agent": "^4.1.2",
+    "jimp": "^1.6.0",
     "puppeteer-core": "^23.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-icons": "^5.6.0",
     "zustand": "^4.5.5"
   },
   "devDependencies": {
@@ -44,7 +47,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^5.1.0",
     "@vitest/coverage-v8": "^4.0.0",
-    "electron": "35.7.5",
+    "electron": "^40.8.0",
     "electron-builder": "^26.8.1",
     "electron-vite": "^5.0.0",
     "happy-dom": "^20.7.0",
@@ -56,7 +59,9 @@
   },
   "overrides": {
     "rimraf": "^4.0.0",
-    "glob": "^13.0.0"
+    "glob": "^13.0.0",
+    "@electron/get": "^4.0.2",
+    "global-agent": "^4.1.2"
   },
   "build": {
     "appId": "com.missinglink.app",

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { GoCopy, GoCheck } from 'react-icons/go'
 import styles from './CopyActionButton.module.css'
 
 type CopyStatus = 'idle' | 'copied' | 'failed'
@@ -13,38 +14,23 @@ interface CopyActionButtonProps {
 
 function CopyIcon({ testId }: { testId: string }) {
   return (
-    <svg
+    <GoCopy
       className={styles.icon}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
+      size={16}
+      aria-label="Copy"
       data-testid={testId}
-    >
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
+    />
   )
 }
 
 function CopiedIcon({ testId }: { testId: string }) {
   return (
-    <svg
+    <GoCheck
       className={styles.icon}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
+      size={16}
+      aria-label="Copied"
       data-testid={testId}
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
+    />
   )
 }
 
