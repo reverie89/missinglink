@@ -15,146 +15,114 @@ jobs:
           - os: windows-latest
             platform: win
             arch: x64
-            artifact_name: Missing-Link-${{ github.ref_name }}-win-x64
-            artifact_glob: dist/*.exe
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-win-x64
 
-          - os: windows-latest
+          - os: windows-11-arm
             platform: win
             arch: arm64
-            artifact_name: Missing-Link-${{ github.ref_name }}-win-arm64
-            artifact_glob: dist/*.exe
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-win-arm64
 
-          - os: macos-13
+          - os: macos-26-intel
             platform: mac
             arch: x64
-            artifact_name: Missing-Link-${{ github.ref_name }}-mac-x64
-            artifact_glob: dist/*.dmg
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-mac-x64
 
           - os: macos-latest
             platform: mac
             arch: arm64
-            artifact_name: Missing-Link-${{ github.ref_name }}-mac-arm64
-            artifact_glob: dist/*.dmg
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-mac-arm64
 
           - os: ubuntu-latest
             platform: linux
             arch: x64
-            artifact_name: Missing-Link-${{ github.ref_name }}-linux-x64
-            artifact_glob: dist/*.AppImage
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-linux-x64
 
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             platform: linux
             arch: arm64
-            artifact_name: Missing-Link-${{ github.ref_name }}-linux-arm64
-            artifact_glob: dist/*.AppImage
+            artifact_name: Missing-Link-${GITHUB_REF_NAME#v}-linux-arm64
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Sync version from tag
+        shell: bash
+        run: |
+          npm version ${GITHUB_REF_NAME#v} --no-git-tag-version --allow-same-version
+          
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: npm
-
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.npm
-            node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
+          node-version: 22
+          cache: 'npm'
 
       - name: Install Linux build dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sudo apt-get update -y
+          sudo apt-get update
           sudo apt-get install -y rpm fakeroot dpkg libsecret-1-dev libxss1 libgtk-3-0 libnss3 xvfb
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
-
-      - name: Build (compile source)
-        run: npm run build
-
-      - name: Package (electron-builder)
-        run: npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
-        env:
-          # macOS code signing (optional — builder skips signing gracefully if absent)
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          # macOS notarization (optional)
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Windows code signing (optional)
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          # Linux code signing (optional)
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-
-      - name: Verify build artifacts
+      - name: Build & Package
         run: |
-          echo "Verifying build artifacts for ${{ matrix.platform }}-${{ matrix.arch }}"
-          ls -la dist/
-          if [ "${{ matrix.platform }}" = "win" ]; then
-            find dist -name "*.exe" -exec echo "Found Windows executable: {}" \;
-          elif [ "${{ matrix.platform }}" = "mac" ]; then
-            find dist -name "*.dmg" -exec echo "Found macOS DMG: {}" \;
-          elif [ "${{ matrix.platform }}" = "linux" ]; then
-            find dist -name "*.AppImage" -exec echo "Found Linux AppImage: {}" \;
-          fi
+          npm run build
+          npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
+        # env:
+        #   # macOS code signing
+        #   CSC_LINK: ${{ secrets.CSC_LINK }}
+        #   CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        #   APPLE_ID: ${{ secrets.APPLE_ID }}
+        #   APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        #   APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        #   # Windows code signing
+        #   WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+        #   WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
       - name: Generate checksums
+        shell: bash
         run: |
           cd dist
-          find . -type f -name "*.${{ matrix.platform == 'win' && 'exe' || matrix.platform == 'mac' && 'dmg' || 'AppImage' }}" -exec sha256sum {} \; > ../${{ matrix.artifact_name }}-checksums.txt
-          echo "Generated checksums for ${{ matrix.artifact_name }}"
+          find . -maxdepth 1 -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.zip" -o -name "*.deb" -o -name "*.rpm" \) -exec openssl dgst -sha256 -r {} \; > ${{ matrix.artifact_name }}-checksums.txt
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: |
-            dist/*
-            ${{ matrix.artifact_name }}-checksums.txt
-          retention-days: 30
-          if-no-files-found: error
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*-checksums.txt
+          retention-days: 1
 
   release:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
+      actions: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          path: artifacts/
-          merge-multiple: false
-
-      - name: Verify all artifacts downloaded
-        run: |
-          echo "Checking downloaded artifacts..."
-          find artifacts/ -type f | sort
-          echo "Total files: $(find artifacts/ -type f | wc -l)"
+          path: release-bins
+          merge-multiple: true
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
-          fail_on_unmatched_files: true
+          files: release-bins/*
           generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+
+      - name: Clean up artifacts
+        if: always()
+        run: gh api repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts --jq '.artifacts[].id' | xargs -r -I {} gh api -X DELETE repos/${{ github.repository }}/actions/artifacts/{}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

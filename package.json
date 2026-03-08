@@ -19,7 +19,7 @@
     "dead-links",
     "link-checker"
   ],
-  "author": "",
+  "author": "Edward Teo <7458157+reverie89@users.noreply.github.com>",
   "license": "GPL-3.0-only",
   "engines": {
     "node": ">=22.0.0"
@@ -60,7 +60,7 @@
   },
   "build": {
     "appId": "com.missinglink.app",
-    "productName": "Missing Link",
+    "productName": "Missing-Link",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "directories": {
       "buildResources": "build",
@@ -75,11 +75,7 @@
       "signAndEditExecutable": false,
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
+          "target": "nsis"
         }
       ]
     },
@@ -90,9 +86,11 @@
       ]
     },
     "linux": {
+      "category": "Utility",
       "target": [
         "AppImage",
-        "deb"
+        "deb",
+        "rpm"
       ]
     }
   }
