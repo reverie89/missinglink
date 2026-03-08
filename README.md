@@ -1,9 +1,9 @@
 # Missing Link
 
 [![GitHub Release](https://img.shields.io/github/v/release/reverie89/missing-link?label=Download)](../../releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node 22](https://img.shields.io/badge/Node-22-green.svg)](https://nodejs.org)
-[![Electron 35](https://img.shields.io/badge/Electron-35-blue.svg)](https://www.electronjs.org)
+[![License: GPL](https://img.shields.io/badge/license-%20%20GNU%20GPLv3%20-blue.svg)](LICENSE)
+[![Node 22](https://img.shields.io/badge/Node-22-blue.svg)](https://nodejs.org)
+[![Electron 40](https://img.shields.io/badge/Electron-40-blue.svg)](https://www.electronjs.org)
 
 A desktop application for bulk checking websites for broken links, with screenshot capture and CSV export. Paste or import a CSV of URLs, check hundreds of links concurrently, and export a detailed CSV report with screenshots of broken pages. Also includes a site crawler to automatically discover and check all links on a website.
 
@@ -27,34 +27,34 @@ A desktop application for bulk checking websites for broken links, with screensh
 ## UI Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│  Missing Link                           [Export] [⚙]           │
-├─────────────────────────────────────────────────────────────────┤
-│  [Check Website] [Check URLs]                                   │
-│                                                                 │
-│  Check Website Mode:                                            │
-│  [Enter domain to crawl (e.g. example.com)] [Start Crawl] [Clear]│
-│                                                                 │
-│  Check URLs Mode:                                               │
-│  [Paste URLs here (one per line)] [Add]                         │
-│  • https://example.com/page1                                    │
-│  • https://example.com/page2                                    │
-│  [Clear] [Check Links]                                          │
-│                                                                 │
-│  Progress: [████████████░░░░░░]  240/300  18 broken  4 warnings │
-├─────────────────────────────────────────────────────────────────┤
-│  Filter: [__________]  [All (300)] [Broken (18)] [Warnings (4)] │
-│  ┌─────────────────────────────────────────────────────────────┐ │
-│  │ #  Crawled URL           Checked URL    Status   Time  Screenshot│ │
-│  │ ✓  https://mysite.com    example.com/a  ✕ 404   120ms View   │ │
-│  │ ✓  https://mysite.com    example.com/b  ✕ 500   340ms View   │ │
-│  │ ✓  https://mysite.com    example.com/c  ✓ 200   89ms  —      │ │
-│  │ ✓  https://mysite.com    example.com/d  ⚠ 403   210ms —      │ │
-│  │ ✓  https://mysite.com    example.com/e  ✕ DNS   —     —      │ │
-│  │ ...  (virtualized — handles 10,000+ rows)                    │ │
-│  │ 300 shown of 300 total  18 broken  4 warnings  📁 Screenshots │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│  Missing Link                               [Export] [⚙]            │
+├──────────────────────────────────────────────────────────────────────┤
+│  [Check Website] [Check URLs]                                        │
+│                                                                      │
+│  Check Website Mode:                                                 │
+│  [Enter domain to crawl (e.g. example.com)] [Start Crawl] [Clear]    │
+│                                                                      │
+│  Check URLs Mode:                                                    │
+│  [Paste URLs here (one per line)] [Add]                              │
+│  • https://example.com/page1                                         │
+│  • https://example.com/page2                                         │
+│  [Clear] [Check Links]                                               │
+│                                                                      │
+│  Progress: [████████████░░░░░░]  240/300  18 broken  4 warnings      │
+├──────────────────────────────────────────────────────────────────────┤
+│  Filter: [__________]  [All (300)] [Broken (18)] [Warnings (4)]      │
+│  ┌──────────────────────────────────────────────────────────────────┐│
+│  │ #  Crawled URL           Checked URL    Status   Time  Screenshot││
+│  │ ✓  https://mysite.com    example.com/a  ✕ 404   120ms View      ││
+│  │ ✓  https://mysite.com    example.com/b  ✕ 500   340ms View      ││
+│  │ ✓  https://mysite.com    example.com/c  ✓ 200   89ms  —         ││
+│  │ ✓  https://mysite.com    example.com/d  ⚠ 403   210ms —         ││
+│  │ ✓  https://mysite.com    example.com/e  ✕ DNS   —     —         ││
+│  │ ...  (virtualized — handles 10,000+ rows)                        ││
+│  │ 300 shown of 300 total  18 broken  4 warnings  📁 Screenshots   ││
+│  └─────────────────────────────────────────────────────────────────┘│
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 Results stream into the table live as each URL is checked.
