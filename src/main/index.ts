@@ -1,6 +1,10 @@
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { join } from 'path'
 import { registerIpcHandlers } from './ipc/handlers'
+import { WINDOW_BG_COLOR, WINDOW_MIN } from './config'
+
+/** Default size of the main application window. */
+const MAIN_WINDOW_DEFAULT = { width: 1200, height: 800 } as const
 
 // Prevent multiple instances
 if (!app.requestSingleInstanceLock()) {
@@ -14,11 +18,11 @@ app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required')
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
-    backgroundColor: '#111827',
+    width: MAIN_WINDOW_DEFAULT.width,
+    height: MAIN_WINDOW_DEFAULT.height,
+    minWidth: WINDOW_MIN.width,
+    minHeight: WINDOW_MIN.height,
+    backgroundColor: WINDOW_BG_COLOR,
     titleBarStyle: 'hiddenInset',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

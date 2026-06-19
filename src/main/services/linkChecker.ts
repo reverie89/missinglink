@@ -15,8 +15,7 @@ import {
   createRateLimiters,
   delay,
   extractDomain,
-  MAX_RETRIES,
-  REQUEST_TIMEOUT_MS,
+  fetchWithRetry,
   RETRY_DELAY_MS,
   type RateLimiters,
 } from './httpShared'
@@ -57,109 +56,81 @@ async function checkSingleUrl(
   const start = Date.now()
   const checkedAt = new Date().toISOString()
 
-  const attempt = async (retryCount: number): Promise<LinkCheckResult> => {
-    let response: Response
-    let finalUrl = url
+  const fail = (
+    category: ErrorCategory,
+    statusText: string,
+    rawError: string,
+    responseTime: number | null,
+  ): LinkCheckResult => {
+    const errorDetails = buildErrorDetails(category, rawError)
+    emitCompleteStep(url, checkedAt, onStepUpdate, { statusText, errorCategory: category, errorDetails })
+    return { url, status: null, statusText, responseTime, errorCategory: category, errorDetails, checkedAt }
+  }
 
-    // Emit HTTP request started step
-    if (onStepUpdate) {
-      onStepUpdate({
-        url,
-        checkedAt,
-        step: LinkCheckStep.HTTP_REQUEST,
-      })
-    }
+  // Emit HTTP request started step (once — the retry ladder runs inside fetchWithRetry).
+  if (onStepUpdate) {
+    onStepUpdate({ url, checkedAt, step: LinkCheckStep.HTTP_REQUEST })
+  }
 
-    try {
-      response = await fetch(url, {
-        method: 'GET',
-        headers: getRandomProfile().headers,
-        redirect: 'follow',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-      })
-      finalUrl = response.url || url
-    } catch (err: unknown) {
-      if (signal.aborted) throw err // propagate cancellation
+  const outcome = await fetchWithRetry({ url, signal, headers: getRandomProfile().headers })
 
-      const errName = (err as Error).name
-      const errMsg = (err as Error).message
+  // Network-level failure: classify + emit the terminal step.
+  if (!outcome.ok) {
+    return fail(outcome.category, outcome.statusText, outcome.rawError, outcome.responseTime)
+  }
 
-      if (errName === 'TimeoutError' || errName === 'AbortError') {
-        if (retryCount < MAX_RETRIES) {
-          await delay(RETRY_DELAY_MS, signal)
-          return attempt(retryCount + 1)
-        }
-        const category = ErrorCategory.TIMEOUT
-        emitCompleteStep(url, checkedAt, onStepUpdate, {
-          statusText: 'Timeout',
-          errorCategory: category,
-          errorDetails: buildErrorDetails(category, 'Request timed out'),
-        })
-        return { url, status: null, statusText: 'Timeout', responseTime: null, errorCategory: category, errorDetails: buildErrorDetails(category, 'Request timed out'), checkedAt }
-      }
+  const { response, finalUrl } = outcome
+  const responseTime = Date.now() - start
+  const { status } = response
+  const statusText = response.statusText || String(status)
 
-      if (errMsg.includes('ERR_TOO_MANY_REDIRECTS') || errMsg.includes('redirect')) {
-        const category = ErrorCategory.REDIRECT_LOOP
-        emitCompleteStep(url, checkedAt, onStepUpdate, {
-          statusText: 'Redirect Loop',
-          errorCategory: category,
-          errorDetails: buildErrorDetails(category, errMsg),
-        })
-        return { url, status: null, statusText: 'Redirect Loop', responseTime: null, errorCategory: category, errorDetails: buildErrorDetails(category, errMsg), checkedAt }
-      }
-
-      // Network-level errors: DNS, ECONNREFUSED, SSL, etc.
-      if (retryCount === 0) {
-        await delay(RETRY_DELAY_MS, signal)
-        return attempt(retryCount + 1)
-      }
-
-      const category = ErrorCategory.NETWORK_ERROR
-      emitCompleteStep(url, checkedAt, onStepUpdate, {
-        statusText: 'Network Error',
-        errorCategory: category,
-        errorDetails: buildErrorDetails(category, errMsg),
-      })
-      return { url, status: null, statusText: 'Network Error', responseTime: null, errorCategory: category, errorDetails: buildErrorDetails(category, errMsg), checkedAt }
-    }
-
-    const responseTime = Date.now() - start
-    const { status } = response
-    const statusText = response.statusText || String(status)
-
-    // Emit HTTP complete step with successful response
-    if (onStepUpdate) {
-      onStepUpdate({
-        url,
-        checkedAt,
-        step: LinkCheckStep.HTTP_COMPLETE,
-        responseTime,
-        status,
-        statusText,
-      })
-    }
-
-    const isRedirected = finalUrl !== url
-    // 5xx is retryable; everything else classifies directly.
-    if (status >= 500 && retryCount === 0) {
-      await delay(RETRY_DELAY_MS, signal)
-      return attempt(retryCount + 1)
-    }
-
-    const category = classifyStatus(status, isRedirected)
-    return {
+  // Emit HTTP complete step with successful response
+  if (onStepUpdate) {
+    onStepUpdate({
       url,
-      finalUrl: isRedirected ? finalUrl : undefined,
+      checkedAt,
+      step: LinkCheckStep.HTTP_COMPLETE,
+      responseTime,
       status,
       statusText,
-      responseTime,
+    })
+  }
+
+  const isRedirected = finalUrl !== url
+  // 5xx is retryable; everything else classifies directly.
+  if (status >= 500) {
+    await delay(RETRY_DELAY_MS, signal)
+    // Re-fetch once after the backoff; classify whatever comes back.
+    const retry = await fetchWithRetry({ url, signal, headers: getRandomProfile().headers })
+    if (!retry.ok) return fail(retry.category, retry.statusText, retry.rawError, retry.responseTime)
+    const retryResponse = retry.response
+    const retryStatus = retryResponse.status
+    const retryStatusText = retryResponse.statusText || String(retryStatus)
+    const retryTime = Date.now() - start
+    const category = classifyStatus(retryStatus, retry.finalUrl !== url)
+    return {
+      url,
+      finalUrl: retry.finalUrl !== url ? retry.finalUrl : undefined,
+      status: retryStatus,
+      statusText: retryStatusText,
+      responseTime: retryTime,
       errorCategory: category,
-      errorDetails: buildErrorDetails(category, `${status} ${statusText}`),
+      errorDetails: buildErrorDetails(category, `${retryStatus} ${retryStatusText}`),
       checkedAt,
     }
   }
 
-  return attempt(0)
+  const category = classifyStatus(status, isRedirected)
+  return {
+    url,
+    finalUrl: isRedirected ? finalUrl : undefined,
+    status,
+    statusText,
+    responseTime,
+    errorCategory: category,
+    errorDetails: buildErrorDetails(category, `${status} ${statusText}`),
+    checkedAt,
+  }
 }
 
 export async function checkLinks(urls: string[], options: CheckOptions): Promise<void> {

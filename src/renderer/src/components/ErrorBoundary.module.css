@@ -6,22 +6,22 @@
   height: 100vh;
   gap: 16px;
   padding: 32px;
-  background: #1a1a1a;
-  color: #eee;
+  background: var(--color-bg-app);
+  color: var(--color-text);
 }
 
 .title {
   font-size: 1.4rem;
-  color: #ff6b6b;
+  color: var(--color-broken);
   margin: 0;
 }
 
 .detail {
   font-size: 0.85rem;
-  background: #111;
+  background: var(--color-bg-inset);
   padding: 12px 16px;
-  border-radius: 6px;
-  color: #ccc;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
   max-width: 600px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -29,14 +29,5 @@
 
 .button {
   padding: 10px 24px;
-  background: var(--color-accent);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
   font-size: 0.95rem;
-}
-
-.button:hover {
-  background: var(--color-accent-hover);
 }

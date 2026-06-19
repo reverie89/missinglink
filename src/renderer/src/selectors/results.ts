@@ -13,23 +13,23 @@ import type { AppState } from '../store/useAppStore'
  */
 
 /** Results for the currently active mode (check → urlCheckResults, crawl → crawlResults). */
-export const getCurrentResults = (state: AppState): LinkCheckResult[] => {
+export const selectCurrentResults = (state: AppState): LinkCheckResult[] => {
   return state.mode === 'check' ? state.urlCheckResults : state.crawlResults
 }
 
-/** Results to export — currently identical to getCurrentResults. */
+/** Results to export — currently identical to selectCurrentResults. */
 export const selectResultsForExport = (state: AppState): LinkCheckResult[] => {
-  return getCurrentResults(state)
+  return selectCurrentResults(state)
 }
 
 export const selectBrokenResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => isBroken(r.errorCategory))
+  selectCurrentResults(state).filter((r) => isBroken(r.errorCategory))
 
 export const selectWarningResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => isWarning(r.errorCategory))
+  selectCurrentResults(state).filter((r) => isWarning(r.errorCategory))
 
 export const selectOkResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
+  selectCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
 
 /**
  * Per-stage counts over the result array, for the progress text. Only the two
@@ -47,7 +47,7 @@ export interface StageCounts {
 }
 
 export const selectStageCounts = (state: AppState): StageCounts => {
-  const results = getCurrentResults(state)
+  const results = selectCurrentResults(state)
   let checking = 0
   let completed = 0
   for (const r of results) {
@@ -67,7 +67,7 @@ export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
     case 'broken':   base = selectBrokenResults(state); break
     case 'warnings': base = selectWarningResults(state); break
     case 'ok':       base = selectOkResults(state); break
-    default:         base = getCurrentResults(state)
+    default:         base = selectCurrentResults(state)
   }
 
   if (state.searchQuery.trim()) {

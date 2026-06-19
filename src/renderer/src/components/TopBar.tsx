@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import type { FormEvent } from 'react'
 import { useAppStore, type AppMode } from '../store/useAppStore'
 import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
@@ -54,7 +55,7 @@ export function TopBar() {
     return urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
   }
 
-  function handleUrlInputSubmit(e: any) {
+  function handleUrlInputSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const lines = getPendingUrlLines()
     const { valid } = processUrls(lines)
@@ -72,7 +73,7 @@ export function TopBar() {
     setCrawlStartError(null)
   }
 
-  function handleStartCrawl(e: any) {
+  function handleStartCrawl(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const raw = crawlDomain.trim()
     if (!raw) return
@@ -152,7 +153,7 @@ export function TopBar() {
         </div>
         <div className={styles.actions}>
           <button
-            className={styles.exportBtn}
+            className={`btn btn--success ${styles.exportBtn}`}
             onClick={exportResults}
             disabled={exportStatus === 'processing'}
           >
@@ -181,7 +182,7 @@ export function TopBar() {
             {!isProcessing ? (
               <button
                 type="submit"
-                className={styles.checkBtn}
+                className={`btn btn--accent btn--lg ${styles.checkBtn}`}
                 disabled={!crawlDomain.trim()}
               >
                 Start Crawl
@@ -195,7 +196,7 @@ export function TopBar() {
               />
             )}
             <button
-              className={styles.clearBtn}
+              className={`btn btn--neutral ${styles.clearBtn}`}
               onClick={clearAll}
               disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
             >
@@ -226,7 +227,7 @@ export function TopBar() {
                 rows={2}
                 autoFocus
               />
-              <button type="submit" className={styles.addBtn} disabled={!urlInput.trim()}>
+              <button type="submit" className={`btn btn--neutral ${styles.addBtn}`} disabled={!urlInput.trim()}>
                 Add
               </button>
             </form>
@@ -252,12 +253,12 @@ export function TopBar() {
 
           <div className={styles.controls}>
             <span className={styles.urlCount}>{urls.length} URL{urls.length !== 1 ? 's' : ''}</span>
-            <button className={styles.clearBtn} onClick={clearAll} disabled={isProcessing || urls.length === 0}>
+            <button className={`btn btn--neutral ${styles.clearBtn}`} onClick={clearAll} disabled={isProcessing || urls.length === 0}>
               Clear
             </button>
             {!isProcessing ? (
               <button
-                className={styles.checkBtn}
+                className={`btn btn--accent btn--lg ${styles.checkBtn}`}
                 onClick={handleStartCheck}
                 disabled={urls.length === 0 && !urlInput.trim()}
               >

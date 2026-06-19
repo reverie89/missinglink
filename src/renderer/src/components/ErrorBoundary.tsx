@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className={styles.container}>
           <h2 className={styles.title}>Something went wrong</h2>
           <pre className={styles.detail}>{this.state.error?.message}</pre>
-          <button className={styles.button} onClick={this.handleReload}>
+          <button className={`btn btn--accent ${styles.button}`} onClick={this.handleReload}>
             Reload App
           </button>
         </div>

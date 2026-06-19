@@ -1,4 +1,5 @@
-import { useAppStore, selectHeaderCheckboxState, type ColumnKey } from '../store/useAppStore'
+import { useAppStore, type ColumnKey } from '../store/useAppStore'
+import { selectHeaderCheckboxState } from '../selectors/results'
 import { SortIndicator } from './StatusBadge'
 import { TriStateCheckbox } from './TriStateCheckbox'
 import { ResizeHandle } from './ResizeHandle'

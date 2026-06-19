@@ -5,6 +5,9 @@ import styles from './CopyActionButton.module.css'
 
 type CopyStatus = 'idle' | 'copied' | 'failed'
 
+/** How long the "Copied!" feedback stays visible before resetting to idle. */
+const COPY_RESET_MS = 1500
+
 interface CopyActionButtonProps {
   value: string
   className?: string
@@ -71,7 +74,7 @@ export function CopyActionButton({
     copyResetTimer.current = setTimeout(() => {
       setCopyStatus('idle')
       copyResetTimer.current = null
-    }, 1500)
+    }, COPY_RESET_MS)
   }
 
   async function handleCopyClick(e: MouseEvent<HTMLButtonElement>) {

@@ -4,11 +4,12 @@ import fs from 'fs'
 import { Jimp, intToRGBA, rgbaToInt, loadFont, type JimpInstance } from 'jimp'
 import { SANS_16_WHITE } from 'jimp/fonts'
 import { createAbortError } from './httpShared'
+import { OPERATION_TIMEOUT_MS, SCREENSHOT_WINDOW_SIZE, WINDOW_BG_COLOR, WINDOW_MIN } from '../config'
 
-const SCREENSHOT_WIDTH = 1280
-const SCREENSHOT_HEIGHT = 800
 const SCREENSHOT_QUALITY = 85
-const SCREENSHOT_TIMEOUT_MS = 15_000
+const SCREENSHOT_TIMEOUT_MS = OPERATION_TIMEOUT_MS
+const SCREENSHOT_WIDTH = SCREENSHOT_WINDOW_SIZE.width
+const SCREENSHOT_HEIGHT = SCREENSHOT_WINDOW_SIZE.height
 const CLIP_PADDING = 80
 const TARGET_LOOKUP_RETRIES = 12
 const TARGET_LOOKUP_INTERVAL_MS = 300
@@ -31,6 +32,16 @@ const LABEL_OFFSET_Y = 19           // label sits above the highlight top edge
 // BGRA bitmap marker thresholds (markers are injected 4×4 divs, see TARGET_LOOKUP_SCRIPT).
 const MARKER_CHANNEL_THRESHOLD = 200  // R or B must exceed this for a marker hit
 const MARKER_ANTI_THRESHOLD = 30      // the off-channel must be below this
+
+// Injected ground-truth pixel markers: a magenta div at the element's top-left
+// and a cyan div at its bottom-right, read back from the captured bitmap to
+// pin exact coordinates/dimensions. The two colors are distinguished by the
+// BGRA thresholds above, so they must stay distinct hues.
+const MARKER_ID_TL = '__ml_marker__'
+const MARKER_ID_BR = '__ml_marker_br__'
+const MARKER_COLOR_TL = '#FF00FF' // magenta — top-left
+const MARKER_COLOR_BR = '#00FFFF' // cyan — bottom-right
+const MARKER_Z_INDEX = 2147483647
 
 // Maximum height of the clipped screenshot around a broken link.
 const TARGET_MAX_CLIP_HEIGHT = 420
@@ -598,17 +609,17 @@ function buildTargetLookupScript(opts: {
 
     // Inject magenta 4×4 marker at the element's top-left (position:fixed so no
     // layout shift). capturePage will capture it as ground-truth pixel coordinates.
-    document.getElementById('__ml_marker__')?.remove()
+    document.getElementById('${MARKER_ID_TL}')?.remove()
     const __m = document.createElement('div')
-    __m.id = '__ml_marker__'
-    __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:#FF00FF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+    __m.id = '${MARKER_ID_TL}'
+    __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:${MARKER_COLOR_TL};z-index:${MARKER_Z_INDEX};pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
     document.documentElement.appendChild(__m)
 
     // Inject cyan 4×4 marker at the element's bottom-right to determine dimensions.
-    document.getElementById('__ml_marker_br__')?.remove()
+    document.getElementById('${MARKER_ID_BR}')?.remove()
     const __br = document.createElement('div')
-    __br.id = '__ml_marker_br__'
-    __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:#00FFFF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+    __br.id = '${MARKER_ID_BR}'
+    __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:${MARKER_COLOR_BR};z-index:${MARKER_Z_INDEX};pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
     document.documentElement.appendChild(__br)
     await settleLayout()
 
@@ -626,16 +637,22 @@ function buildTargetLookupScript(opts: {
  * element linking to `brokenLinkUrl` (with padding). Falls back to a full
  * viewport screenshot when the element cannot be located.
  *
- * @param pageUrl       The page to navigate to and screenshot.
- * @param filename      Base filename (without extension) for the saved image.
- * @param brokenLinkUrl Optional — the broken href to locate on the page.
+ * @param opts.pageUrl       The page to navigate to and screenshot.
+ * @param opts.filename      Base filename (without extension) for the saved image.
+ * @param opts.brokenLinkUrl Optional — the broken href to locate on the page.
+ * @param opts.signal        Shared abort signal (cancellation propagates here).
  */
+export interface CaptureScreenshotOptions {
+  pageUrl: string
+  filename: string
+  brokenLinkUrl?: string
+  signal: AbortSignal
+}
+
 export async function captureScreenshot(
-  pageUrl: string,
-  filename: string,
-  brokenLinkUrl?: string,
-  signal?: AbortSignal,
+  opts: CaptureScreenshotOptions,
 ): Promise<CaptureScreenshotResult> {
+  const { pageUrl, filename, brokenLinkUrl, signal } = opts
   throwIfAborted(signal)
   const screenshotsDir = getScreenshotsDir()
   fs.mkdirSync(screenshotsDir, { recursive: true })
@@ -660,9 +677,9 @@ export async function captureScreenshot(
     show: false,
     width: SCREENSHOT_WIDTH,
     height: SCREENSHOT_HEIGHT,
-    minWidth: 800,
-    minHeight: 600,
-    backgroundColor: '#111827',
+    minWidth: WINDOW_MIN.width,
+    minHeight: WINDOW_MIN.height,
+    backgroundColor: WINDOW_BG_COLOR,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -677,7 +694,7 @@ export async function captureScreenshot(
       win.destroy()
     }
   }
-  signal?.addEventListener('abort', onAbort, { once: true })
+  signal.addEventListener('abort', onAbort, { once: true })
 
   try {
     await loadWithTimeout(win, pageUrl, signal)
@@ -743,11 +760,11 @@ export async function captureScreenshot(
     throwIfAborted(signal)
     return { outputPath, annotationError, targetElementHtml }
   } finally {
-    signal?.removeEventListener('abort', onAbort)
+    signal.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {
       win.destroy()
     }
-    if (signal?.aborted) {
+    if (signal.aborted) {
       try { fs.unlinkSync(outputPath) } catch {}
     }
   }

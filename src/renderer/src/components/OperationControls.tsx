@@ -26,7 +26,7 @@ export function OperationControls({
     <>
       <button
         type="button"
-        className={styles.pauseBtn}
+        className={`btn btn--warning btn--lg ${styles.pauseBtn}`}
         onClick={onTogglePause}
         disabled={isCancelling}
       >
@@ -34,7 +34,7 @@ export function OperationControls({
       </button>
       <button
         type="button"
-        className={styles.cancelBtn}
+        className={`btn btn--danger btn--lg ${styles.cancelBtn}`}
         onClick={onCancel}
         disabled={isCancelling}
       >

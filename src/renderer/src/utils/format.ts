@@ -4,14 +4,18 @@
  * inlined across ReportTable, ScreenshotModal, and useLinkChecker.
  */
 
-/** Full locale string for a checkedAt timestamp, e.g. "3/8/2026, 8:00:00 AM". */
-export function formatCheckedAt(iso: string): string {
-  return new Date(iso).toLocaleString()
+/**
+ * Full locale string for a checkedAt timestamp, e.g. "3/8/2026, 8:00:00 AM".
+ * Accepts either an ISO string (per-result `checkedAt`) or a numeric epoch in
+ * milliseconds (group `latestCheckedAt`).
+ */
+export function formatCheckedAt(when: string | number): string {
+  return new Date(when).toLocaleString()
 }
 
 /** Time-only locale string for a checkedAt timestamp, e.g. "8:00:00 AM". */
-export function formatCheckedAtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString()
+export function formatCheckedAtTime(when: string | number): string {
+  return new Date(when).toLocaleTimeString()
 }
 
 /**

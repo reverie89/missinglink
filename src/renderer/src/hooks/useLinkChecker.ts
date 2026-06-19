@@ -29,8 +29,6 @@ export function useLinkChecker() {
   const setCancelling = useAppStore((s) => s.setCancelling)
   const setPaused = useAppStore((s) => s.setPaused)
   const updateProgress = useAppStore((s) => s.updateProgress)
-  const updateUrlCheckProgress = useAppStore((s) => s.updateUrlCheckProgress)
-  const updateCrawlProgress = useAppStore((s) => s.updateCrawlProgress)
   const addUrlCheckResult = useAppStore((s) => s.addUrlCheckResult)
   const addCrawlResult = useAppStore((s) => s.addCrawlResult)
   const updateStepProgress = useAppStore((s) => s.updateStepProgress)
@@ -57,12 +55,6 @@ export function useLinkChecker() {
     const currentMode = useAppStore.getState().mode
     const unsubProgress = window.electronAPI.onProgress((data: ProgressUpdate) => {
       updateProgress(data)
-      // Route progress to the appropriate operation-specific progress state
-      if (currentMode === 'check') {
-        updateUrlCheckProgress(data)
-      } else {
-        updateCrawlProgress(data)
-      }
     })
     const unsubResult = window.electronAPI.onResult((result: LinkCheckResult) => {
       // Route results to the appropriate result array based on current mode

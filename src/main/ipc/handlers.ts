@@ -16,6 +16,7 @@ import {
 } from '../services/screenshotService'
 import { exportToCsv } from '../services/exportService'
 import { createAbortError, toErrorMessage } from '../services/httpShared'
+import { OPERATION_TIMEOUT_MS } from '../config'
 
 // ── Cancellation + pause state ──────────────────────────────────────────────
 
@@ -177,9 +178,6 @@ async function runOperation(win: BrowserWindow, runner: OperationRunner): Promis
     signal.removeEventListener('abort', onAbort)
     await closeBrowser()
     await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    if (signal.aborted && !win.isDestroyed()) {
-      win.webContents.send(IpcChannels.CHECK_CANCELLED)
-    }
   }
 }
 
@@ -258,14 +256,19 @@ async function emitResultWithProgressiveScreenshot(
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => {
           attemptController.abort()
-          const timeoutError = new Error(`Timed out after ${SCREENSHOT_CAPTURE_TIMEOUT_MS}ms`)
+          const timeoutError = new Error(`Timed out after ${OPERATION_TIMEOUT_MS}ms`)
           timeoutError.name = 'TimeoutError'
           reject(timeoutError)
-        }, SCREENSHOT_CAPTURE_TIMEOUT_MS)
+        }, OPERATION_TIMEOUT_MS)
       })
 
       const capture = await Promise.race([
-        captureScreenshot(pageToShot, String(result.sn), result.url, attemptSignal),
+        captureScreenshot({
+          pageUrl: pageToShot,
+          filename: String(result.sn),
+          brokenLinkUrl: result.url,
+          signal: attemptSignal,
+        }),
         timeoutPromise,
       ])
       if (signal.aborted) return
@@ -310,8 +313,6 @@ async function emitResultWithProgressiveScreenshot(
   result.currentStep = LinkCheckStep.COMPLETE
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
 }
-
-const SCREENSHOT_CAPTURE_TIMEOUT_MS = 15_000
 
 // ── IPC handler registration ────────────────────────────────────────────────
 

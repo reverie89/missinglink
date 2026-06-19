@@ -10,10 +10,12 @@ import {
   ErrorCategory,
   type ErrorDetails,
 } from '../../shared/types'
+import { OPERATION_TIMEOUT_MS } from '../config'
 
 // ── Concurrency / timing config (single source of truth) ────────────────────
 
-export const REQUEST_TIMEOUT_MS = 15_000
+/** HTTP request timeout. Shares the operation-timeout value used app-wide. */
+export const REQUEST_TIMEOUT_MS = OPERATION_TIMEOUT_MS
 export const RETRY_DELAY_MS = 1_000
 export const MAX_RETRIES = 2
 export const GLOBAL_CONCURRENCY = 10
@@ -130,12 +132,96 @@ export function buildErrorDetails(category: ErrorCategory, rawError: string): Er
   }
 }
 
-// ── Status-code classification ───────────────────────────────────────────────
+// ── Fetch + retry/classify ───────────────────────────────────────────────────
 
-export interface StatusClassification {
-  category: ErrorCategory
-  isRedirected: boolean
+/** Successful HTTP response from {@link fetchWithRetry}. */
+export interface FetchSuccess {
+  ok: true
+  response: Response
+  finalUrl: string
+  responseTime: number
 }
+
+/** Terminal network-level failure after all retries are exhausted. */
+export interface FetchFailure {
+  ok: false
+  category: ErrorCategory
+  statusText: string
+  rawError: string
+  responseTime: number
+}
+
+export type FetchOutcome = FetchSuccess | FetchFailure
+
+export interface FetchWithRetryOptions {
+  url: string
+  signal: AbortSignal
+  headers: HeadersInit
+}
+
+/**
+ * GET `url` with timeout + retry, classifying network-level failures into an
+ * {@link ErrorCategory}.
+ *
+ * Shared by the single-URL checker and the site crawler so the retry ladder
+ * (Timeout → retry; redirect-loop → terminal; other network error → retry once)
+ * lives in exactly one place (CLAUDE.md §DRY: never copy-paste logic across
+ * linkChecker.ts and siteCrawler.ts).
+ *
+ * - Propagates `AbortError` when the caller's `signal` aborts.
+ * - Retries timeouts up to {@link MAX_RETRIES} times, and other network errors
+ *   once, waiting {@link RETRY_DELAY_MS} between attempts.
+ * - Redirect loops are terminal immediately (the URL is permanently broken).
+ */
+export async function fetchWithRetry(
+  opts: FetchWithRetryOptions,
+  retryCount = 0,
+): Promise<FetchOutcome> {
+  const start = Date.now()
+  try {
+    const response = await fetch(opts.url, {
+      method: 'GET',
+      headers: opts.headers,
+      redirect: 'follow',
+      signal: AbortSignal.any([opts.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+    })
+    return {
+      ok: true,
+      response,
+      finalUrl: response.url || opts.url,
+      responseTime: Date.now() - start,
+    }
+  } catch (err: unknown) {
+    if (opts.signal.aborted) throw err
+
+    const errName = (err as Error).name
+    const errMsg = (err as Error).message
+    const responseTime = Date.now() - start
+
+    // Timeout / caller-abort → retry, then classify as TIMEOUT.
+    if (errName === 'TimeoutError' || errName === 'AbortError') {
+      if (retryCount < MAX_RETRIES) {
+        await delay(RETRY_DELAY_MS, opts.signal)
+        return fetchWithRetry(opts, retryCount + 1)
+      }
+      return { ok: false, category: ErrorCategory.TIMEOUT, statusText: 'Timeout', rawError: 'Request timed out', responseTime }
+    }
+
+    // Redirect loops are terminal — the URL is permanently misconfigured.
+    if (errMsg.includes('ERR_TOO_MANY_REDIRECTS') || errMsg.includes('redirect')) {
+      return { ok: false, category: ErrorCategory.REDIRECT_LOOP, statusText: 'Redirect Loop', rawError: errMsg, responseTime }
+    }
+
+    // Other network errors (DNS, refused, SSL) → retry once, then classify.
+    if (retryCount === 0) {
+      await delay(RETRY_DELAY_MS, opts.signal)
+      return fetchWithRetry(opts, retryCount + 1)
+    }
+    return { ok: false, category: ErrorCategory.NETWORK_ERROR, statusText: 'Network Error', rawError: errMsg, responseTime }
+  }
+}
+
+// ── Status-code classification ───────────────────────────────────────────────
 
 /**
  * Classify an HTTP status code into an ErrorCategory.

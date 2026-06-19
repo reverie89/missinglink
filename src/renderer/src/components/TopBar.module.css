@@ -14,7 +14,7 @@
   gap: 2px;
   background: var(--color-bg-input);
   border: 1px solid var(--color-border-mid);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 2px;
 }
 
@@ -23,7 +23,7 @@
   background: transparent;
   color: var(--color-text-dim);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 0.82rem;
   font-weight: 500;
@@ -31,7 +31,7 @@
 }
 
 .modeBtn:hover:not(:disabled) {
-  color: #c9d1e0;
+  color: var(--color-text-strong);
 }
 
 .modeBtn:disabled {
@@ -59,7 +59,7 @@
   flex: 1;
   background: var(--color-bg-input);
   border: 1px solid var(--color-border-mid);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--color-text);
   font-size: 0.85rem;
   padding: 7px 10px;
@@ -88,7 +88,7 @@
 .title {
   font-size: 1rem;
   font-weight: 600;
-  color: #c9d1e0;
+  color: var(--color-text-strong);
   margin: 0;
   letter-spacing: 0.02em;
 }
@@ -114,7 +114,7 @@
   flex: 1;
   background: var(--color-bg-input);
   border: 1px solid var(--color-border-mid);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--color-text);
   font-size: 0.82rem;
   padding: 6px 10px;
@@ -128,19 +128,10 @@
   border-color: var(--color-accent);
 }
 
+/* Layout-only overrides for buttons that use the shared .btn recipe.
+   Colors/box-model come from global.css. */
 .addBtn {
-  padding: 6px 14px;
-  background: var(--color-border-mid);
-  color: var(--color-text);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
   align-self: flex-end;
-}
-
-.addBtn:hover:not(:disabled) {
-  background: var(--color-border-strong);
 }
 
 .urlList {
@@ -150,7 +141,7 @@
   max-height: 120px;
   overflow-y: auto;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--color-bg-input);
   -webkit-app-region: no-drag;
 }
@@ -160,7 +151,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  border-bottom: 1px solid #1e2030;
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .urlListItem:last-child {
@@ -186,12 +177,12 @@
   font-size: 1rem;
   line-height: 1;
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .removeUrlBtn:hover:not(:disabled) {
   color: var(--color-broken);
-  background: #2d1f1f;
+  background: var(--color-cancel-tint);
 }
 
 .removeUrlBtn:disabled {
@@ -211,92 +202,6 @@
   font-size: 0.78rem;
   color: var(--color-text-dim);
   margin-right: auto;
-}
-
-.checkBtn {
-  padding: 8px 20px;
-  background: var(--color-accent);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 500;
-}
-
-.checkBtn:hover:not(:disabled) {
-  background: var(--color-accent-hover);
-}
-
-.checkBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.cancelBtn {
-  padding: 8px 20px;
-  background: var(--color-cancel);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.88rem;
-}
-
-.cancelBtn:hover {
-  background: var(--color-cancel-hover);
-}
-
-.pauseBtn {
-  padding: 8px 20px;
-  background: var(--color-pause);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.88rem;
-}
-
-.pauseBtn:hover:not(:disabled) {
-  background: var(--color-pause-hover);
-}
-
-.exportBtn {
-  padding: 6px 14px;
-  background: var(--color-export);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
-}
-
-.exportBtn:hover:not(:disabled) {
-  background: var(--color-export-hover);
-}
-
-.exportBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.clearBtn {
-  padding: 6px 14px;
-  background: var(--color-border-mid);
-  color: var(--color-text-muted);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
-}
-
-.clearBtn:hover:not(:disabled) {
-  background: var(--color-border-strong);
-}
-
-.clearBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .progressRow {
@@ -337,6 +242,6 @@
 .inlineError {
   margin: 2px 0 0;
   font-size: 0.78rem;
-  color: #fca5a5;
+  color: var(--color-broken);
   -webkit-app-region: no-drag;
 }

@@ -12,17 +12,12 @@ import {
   buildErrorDetails,
   classifyStatus,
   createRateLimiters,
-  delay,
   extractDomain,
+  fetchWithRetry,
   MAX_CRAWL_PAGES,
-  MAX_RETRIES,
   MAX_SUBSITEMAPS,
-  REQUEST_TIMEOUT_MS,
-  RETRY_DELAY_MS,
   type RateLimiters,
 } from './httpShared'
-
-export { MAX_CRAWL_PAGES } // re-exported for callers/tests that reference it
 
 interface CrawlCheckOptions {
   onProgress: (update: ProgressUpdate) => void
@@ -94,54 +89,32 @@ interface PageFetchResult {
   rawError?: string
 }
 
-async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Promise<PageFetchResult> {
-  const start = Date.now()
-  const profile = getRandomProfile()
+async function fetchPage(url: string, signal: AbortSignal): Promise<PageFetchResult> {
+  const outcome = await fetchWithRetry({ url, signal, headers: getRandomProfile().headers })
 
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: profile.headers,
-      redirect: 'follow',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-    })
-    const finalUrl = response.url || url
-    const responseTime = Date.now() - start
-    const { status } = response
-    const statusText = response.statusText || String(status)
-    const contentType = response.headers.get('content-type') ?? ''
-
-    let html: string | null = null
-    if (status >= 200 && status < 300 && contentType.includes('text/html')) {
-      html = await response.text()
+  if (!outcome.ok) {
+    return {
+      status: null,
+      statusText: outcome.statusText,
+      finalUrl: url,
+      responseTime: outcome.responseTime,
+      html: null,
+      errorCategory: outcome.category,
+      rawError: outcome.rawError,
     }
-
-    return { status, statusText, finalUrl, responseTime, html }
-  } catch (err: unknown) {
-    if (signal.aborted) throw err
-
-    const errName = (err as Error).name
-    const errMsg = (err as Error).message
-    const responseTime = Date.now() - start
-
-    if (errName === 'TimeoutError' || errName === 'AbortError') {
-      if (retryCount < MAX_RETRIES) {
-        await delay(RETRY_DELAY_MS, signal)
-        return fetchPage(url, signal, retryCount + 1)
-      }
-      return { status: null, statusText: 'Timeout', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.TIMEOUT, rawError: 'Request timed out' }
-    }
-    if (errMsg.includes('ERR_TOO_MANY_REDIRECTS') || errMsg.includes('redirect')) {
-      return { status: null, statusText: 'Redirect Loop', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.REDIRECT_LOOP, rawError: errMsg }
-    }
-
-    if (retryCount === 0) {
-      await delay(RETRY_DELAY_MS, signal)
-      return fetchPage(url, signal, retryCount + 1)
-    }
-
-    return { status: null, statusText: 'Network Error', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.NETWORK_ERROR, rawError: errMsg }
   }
+
+  const { response, finalUrl, responseTime } = outcome
+  const { status } = response
+  const statusText = response.statusText || String(status)
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let html: string | null = null
+  if (status >= 200 && status < 300 && contentType.includes('text/html')) {
+    html = await response.text()
+  }
+
+  return { status, statusText, finalUrl, responseTime, html }
 }
 
 function pageResultToLinkResult(

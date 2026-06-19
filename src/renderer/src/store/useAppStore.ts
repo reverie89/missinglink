@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../../shared/types'
-import { ErrorCategory, isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import {
   applyStepToResults,
   getResultKey,
@@ -12,7 +11,6 @@ export type ExportStatus = 'idle' | 'processing' | 'completed' | 'error'
 export type ShowFilter = 'all' | 'broken' | 'warnings' | 'ok'
 export type AppMode = 'check' | 'crawl'
 export type SortDirection = 'asc' | 'desc'
-export type OperationType = 'urlCheck' | 'crawl'
 
 /** Resizable table column keys. The checkbox column is intentionally excluded. */
 export type ColumnKey =
@@ -65,11 +63,7 @@ export interface AppState {
   isProcessing: boolean
   isCancelling: boolean
   isPaused: boolean
-  isCheckingUrls: boolean
-  isCrawlingWebsite: boolean
   progress: ProgressUpdate | null
-  urlCheckProgress: ProgressUpdate | null
-  crawlProgress: ProgressUpdate | null
   stepProgress: Record<string, StepUpdate>
 
   // Separate result arrays for each operation type
@@ -93,14 +87,11 @@ export interface AppState {
   // Column width state (session-only, not persisted)
   columnWidths: Record<ColumnKey, number>
   setColumnWidth: (col: ColumnKey, width: number) => void
-  resetColumnWidths: () => void
 
   // Checkbox state (UI-only row selection, not exported)
   checkedRows: Set<string>
   toggleRowCheck: (url: string, checkedAt: string) => void
   setRowsChecked: (rows: Array<{ url: string; checkedAt: string }>, checked: boolean) => void
-  selectAllRows: () => void
-  unselectAllRows: () => void
   toggleAllRows: () => void
 
   // Actions
@@ -114,11 +105,7 @@ export interface AppState {
   setProcessing: (val: boolean) => void
   setCancelling: (val: boolean) => void
   setPaused: (val: boolean) => void
-  setIsCheckingUrls: (val: boolean) => void
-  setIsCrawlingWebsite: (val: boolean) => void
   updateProgress: (p: ProgressUpdate) => void
-  updateUrlCheckProgress: (p: ProgressUpdate) => void
-  updateCrawlProgress: (p: ProgressUpdate) => void
   updateStepProgress: (step: StepUpdate) => void
   addUrlCheckResult: (r: LinkCheckResult) => void
   addCrawlResult: (r: LinkCheckResult) => void
@@ -140,11 +127,7 @@ export const useAppStore = create<AppState>((set) => ({
   isProcessing: false,
   isCancelling: false,
   isPaused: false,
-  isCheckingUrls: false,
-  isCrawlingWebsite: false,
   progress: null,
-  urlCheckProgress: null,
-  crawlProgress: null,
   stepProgress: {},
   urlCheckResults: [],
   crawlResults: [],
@@ -186,8 +169,6 @@ export const useAppStore = create<AppState>((set) => ({
       urlCheckResults: [],
       crawlResults: [],
       progress: null,
-      urlCheckProgress: null,
-      crawlProgress: null,
       stepProgress: {},
       selectedResult: null,
       exportStatus: 'idle',
@@ -207,12 +188,8 @@ export const useAppStore = create<AppState>((set) => ({
   setProcessing: (val) => set({ isProcessing: val }),
   setCancelling: (val) => set({ isCancelling: val }),
   setPaused: (val) => set({ isPaused: val }),
-  setIsCheckingUrls: (val) => set({ isCheckingUrls: val }),
-  setIsCrawlingWebsite: (val) => set({ isCrawlingWebsite: val }),
 
   updateProgress: (p) => set({ progress: p }),
-  updateUrlCheckProgress: (p) => set({ urlCheckProgress: p }),
-  updateCrawlProgress: (p) => set({ crawlProgress: p }),
   updateStepProgress: (step) =>
     set((state) => {
       const stepKey = step.checkedAt ? getResultKey(step.url, step.checkedAt) : step.url
@@ -261,8 +238,6 @@ export const useAppStore = create<AppState>((set) => ({
       columnWidths: { ...state.columnWidths, [col]: width },
     })),
 
-  resetColumnWidths: () => set({ columnWidths: { ...DEFAULT_COLUMN_WIDTHS } }),
-
   toggleRowCheck: (url, checkedAt) =>
     set((state) => {
       const key = getResultKey(url, checkedAt)
@@ -286,26 +261,6 @@ export const useAppStore = create<AppState>((set) => ({
           newSet.delete(key)
         }
       })
-      return { checkedRows: newSet }
-    }),
-
-  selectAllRows: () =>
-    set((state) => {
-      const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map((r) => getResultKey(r))
-
-      const newSet = new Set(state.checkedRows)
-      filteredKeys.forEach((key) => newSet.add(key))
-      return { checkedRows: newSet }
-    }),
-
-  unselectAllRows: () =>
-    set((state) => {
-      const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map((r) => getResultKey(r))
-
-      const newSet = new Set(state.checkedRows)
-      filteredKeys.forEach((key) => newSet.delete(key))
       return { checkedRows: newSet }
     }),
 
@@ -342,31 +297,3 @@ export const useAppStore = create<AppState>((set) => ({
   dismissToast: (id) =>
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }))
-
-// ── Derived selectors (imported from selectors/results.ts) ──────────────────
-// Re-exported here so existing imports (`from '../store/useAppStore'`) keep
-// working. New code should import selectors from '../selectors/results'.
-
-import {
-  getCurrentResults,
-  selectResultsForExport,
-  selectBrokenResults,
-  selectWarningResults,
-  selectOkResults,
-  selectFilteredResults,
-  selectHeaderCheckboxState,
-} from '../selectors/results'
-
-export {
-  getCurrentResults,
-  selectResultsForExport,
-  selectBrokenResults,
-  selectWarningResults,
-  selectOkResults,
-  selectFilteredResults,
-  selectHeaderCheckboxState,
-}
-
-// Used by selectors/results.ts for classification — keep the single source of
-// truth here (re-exported for the selector module's convenience).
-export { isBroken, isWarning, ErrorCategory, LinkCheckStep }

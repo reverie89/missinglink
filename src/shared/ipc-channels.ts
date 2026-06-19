@@ -24,9 +24,6 @@ export const IpcChannels = {
   // Main → Renderer: step-by-step updates during link checking
   CHECK_STEP_UPDATE: 'check-step-update',
 
-  // Main → Renderer: cancellation is complete
-  CHECK_CANCELLED: 'check-cancelled',
-
   // Renderer → Main: export results to CSV at the given path
   EXPORT_RESULTS: 'export-results',
 

@@ -7,7 +7,7 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  z-index: 50;
+  z-index: var(--z-toast);
   pointer-events: none;
 }
 
@@ -21,8 +21,8 @@
   padding: 12px 14px;
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
   cursor: pointer;
   -webkit-app-region: no-drag;
   animation: toastIn 0.16s ease;
@@ -66,7 +66,7 @@
 .message {
   margin: 0;
   font-size: 0.78rem;
-  color: #c9d1e0;
+  color: var(--color-text-strong);
 }
 
 .detail {
@@ -85,7 +85,7 @@
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
@@ -106,7 +106,7 @@
 }
 
 .warning {
-  border-color: #92400e;
+  border-color: var(--color-warning);
 }
 
 .error .icon {
@@ -114,5 +114,5 @@
 }
 
 .error {
-  border-color: #7f1d1d;
+  border-color: var(--color-cancel);
 }

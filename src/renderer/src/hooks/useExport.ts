@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { useAppStore, selectResultsForExport } from '../store/useAppStore'
+import { useAppStore } from '../store/useAppStore'
+import { selectResultsForExport } from '../selectors/results'
 
 export function useExport() {
   // Per-field selectors so this hook only re-renders when these slices change.

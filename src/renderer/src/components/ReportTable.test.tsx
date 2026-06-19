@@ -81,6 +81,8 @@ describe('ReportTable copy actions', () => {
   beforeEach(() => {
     vi.useRealTimers()
     setBaseStore(RESULT)
+    // Partial mock — only the IPC surface this component touches. Cast because
+    // the global `window.electronAPI` type requires the full ElectronAPI shape.
     ;(window as any).electronAPI = {
       openExternal: vi.fn(),
       openScreenshotsFolder: vi.fn(),
@@ -129,6 +131,7 @@ describe('ReportTable copy actions', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWriteText(writeText)
     const openExternal = vi.fn()
+    // Partial mock — only the IPC surface this test exercises (see note above).
     ;(window as any).electronAPI = {
       openExternal,
       openScreenshotsFolder: vi.fn(),

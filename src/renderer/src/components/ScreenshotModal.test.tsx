@@ -43,6 +43,7 @@ function setClipboardWriteText(mock: ReturnType<typeof vi.fn>): void {
 }
 
 function setExecCommand(mock: ReturnType<typeof vi.fn>): void {
+  // `execCommand` is deprecated and absent from the TS DOM lib, so cast to assign the mock.
   ;(document as any).execCommand = mock
 }
 
@@ -50,6 +51,8 @@ describe('ScreenshotModal', () => {
   beforeEach(() => {
     vi.useRealTimers()
     useAppStore.setState({ selectedResult: null })
+    // Partial mock — only the IPC surface this component touches. Cast because
+    // the global `window.electronAPI` type requires the full ElectronAPI shape.
     ;(window as any).electronAPI = {
       getScreenshot: vi.fn().mockImplementation(() => new Promise<string>(() => {})),
     }

@@ -12,6 +12,7 @@ function setClipboardWriteText(mock: ReturnType<typeof vi.fn>): void {
 }
 
 function setExecCommand(mock: ReturnType<typeof vi.fn>): void {
+  // `execCommand` is deprecated and absent from the TS DOM lib, so cast to assign the mock.
   ;(document as any).execCommand = mock
 }
 
