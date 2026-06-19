@@ -14,6 +14,32 @@ export type AppMode = 'check' | 'crawl'
 export type SortDirection = 'asc' | 'desc'
 export type OperationType = 'urlCheck' | 'crawl'
 
+/** Resizable table column keys. The checkbox column is intentionally excluded. */
+export type ColumnKey =
+  | 'sn'
+  | 'count'
+  | 'foundOn'
+  | 'url'
+  | 'status'
+  | 'time'
+  | 'screenshot'
+  | 'timestamp'
+
+/** Default pixel widths, matching the original CSS values. */
+export const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, number> = {
+  sn: 76,
+  count: 60,
+  foundOn: 200,
+  url: 400,
+  status: 120,
+  time: 80,
+  screenshot: 90,
+  timestamp: 110,
+}
+
+/** Fixed (non-resizable) checkbox column width. */
+export const CHECKBOX_COLUMN_WIDTH = 36
+
 export type ToastVariant = 'success' | 'warning' | 'error'
 
 export interface Toast {
@@ -63,6 +89,11 @@ export interface AppState {
   // Sort state
   sortColumn: string | null
   sortDirection: SortDirection
+
+  // Column width state (session-only, not persisted)
+  columnWidths: Record<ColumnKey, number>
+  setColumnWidth: (col: ColumnKey, width: number) => void
+  resetColumnWidths: () => void
 
   // Checkbox state (UI-only row selection, not exported)
   checkedRows: Set<string>
@@ -124,6 +155,7 @@ export const useAppStore = create<AppState>((set) => ({
   exportError: null,
   sortColumn: null,
   sortDirection: 'asc',
+  columnWidths: { ...DEFAULT_COLUMN_WIDTHS },
   checkedRows: new Set<string>(),
   toasts: [],
 
@@ -223,6 +255,13 @@ export const useAppStore = create<AppState>((set) => ({
       sortDirection:
         state.sortColumn === col && state.sortDirection === 'asc' ? 'desc' : 'asc',
     })),
+
+  setColumnWidth: (col, width) =>
+    set((state) => ({
+      columnWidths: { ...state.columnWidths, [col]: width },
+    })),
+
+  resetColumnWidths: () => set({ columnWidths: { ...DEFAULT_COLUMN_WIDTHS } }),
 
   toggleRowCheck: (url, checkedAt) =>
     set((state) => {

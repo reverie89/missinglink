@@ -99,9 +99,15 @@
   border-bottom: 1px solid var(--color-border);
   padding: 0 12px;
   flex-shrink: 0;
+  /* Sticky so it stays visible while scrolling the table body, and pinned
+     to the top inside the scroll container. z-index keeps it above rows. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .headerCell {
+  position: relative;
   padding: 8px 6px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -132,7 +138,9 @@
 .scrollContainer {
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  /* Allow horizontal scrolling when the sum of column widths exceeds the
+     viewport. The sticky header scrolls along with the body horizontally. */
+  overflow-x: auto;
 }
 
 .row {
@@ -172,16 +180,54 @@
   white-space: nowrap;
 }
 
-.cellCheckbox   { width: 36px; flex-shrink: 0; text-align: center; }
-.cellSn         { width: 76px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
-.cellCount      { width: 60px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
-.cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
-.cellFoundOn    { width: 200px; flex-shrink: 0; color: var(--color-text-dim); font-size: 0.78rem; }
-.cellStatus     { width: 120px; flex-shrink: 0; }
+.cellCheckbox   { text-align: center; }
+.cellSn         { color: var(--color-text-dim); text-align: right; }
+.cellCount      { color: var(--color-text-dim); text-align: right; }
+.cellUrl        { color: #c9d1e0; }
+.cellFoundOn    { color: var(--color-text-dim); font-size: 0.78rem; }
+.cellStatus     { }
 .statusContainer { display: flex; flex-direction: column; }
-.cellTime       { width: 80px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
-.cellScreenshot { width: 90px; flex-shrink: 0; text-align: center; }
-.cellTimestamp  { width: 110px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; font-family: monospace; }
+.cellTime       { color: var(--color-text-dim); text-align: right; }
+.cellScreenshot { text-align: center; }
+.cellTimestamp  { color: var(--color-text-dim); text-align: right; font-family: monospace; }
+
+/* Column resize grip rendered at the right edge of each header cell. */
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  /* Invisible until hover/focus so the header looks clean by default. */
+  background: transparent;
+  /* Slightly wider invisible hit area, centered on the 6px grip. */
+  transform: translateX(50%);
+  z-index: 1;
+}
+
+.resizeHandle::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--color-border-mid);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.headerCell:hover .resizeHandle::before,
+.resizeHandleActive::before {
+  opacity: 1;
+}
+
+.resizeHandle:hover::before,
+.resizeHandleActive::before {
+  background: var(--color-accent);
+}
 
 .badgeBroken  { color: var(--color-broken); font-size: 0.8rem; }
 .badgeWarning { color: var(--color-warning); font-size: 0.8rem; }

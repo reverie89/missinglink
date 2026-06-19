@@ -7,6 +7,8 @@ import {
   selectBrokenResults,
   selectWarningResults,
   getCurrentResults,
+  type ColumnKey,
+  CHECKBOX_COLUMN_WIDTH,
 } from '../store/useAppStore'
 import { isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
@@ -23,9 +25,19 @@ import { FilterBar } from './FilterBar'
 import { TriStateCheckbox } from './TriStateCheckbox'
 import { ExternalLinkCell } from './ExternalLinkCell'
 import { CopyActionButton } from './CopyActionButton'
+import { getCheckboxColumnStyle, getColumnStyle } from './columnWidths'
 import styles from './ReportTable.module.css'
 
 const ROW_HEIGHT = 40
+
+/** Sum of every column width, used as the row min-width so header and body
+ *  share the same horizontal extent and scroll in lockstep. */
+function computeTableWidth(widths: Record<ColumnKey, number>): number {
+  return (
+    CHECKBOX_COLUMN_WIDTH +
+    (Object.keys(widths) as ColumnKey[]).reduce((sum, key) => sum + widths[key], 0)
+  )
+}
 
 type TableDisplayRow =
   | { type: 'group'; group: GroupedResult }
@@ -36,6 +48,7 @@ function GroupRow({
   style,
   isExpanded,
   showFoundOn,
+  columnWidths,
   onToggleExpand,
   onToggleCheck,
 }: {
@@ -43,6 +56,7 @@ function GroupRow({
   style: React.CSSProperties
   isExpanded: boolean
   showFoundOn: boolean
+  columnWidths: Record<ColumnKey, number>
   onToggleExpand: () => void
   onToggleCheck: (checked: boolean) => void
 }) {
@@ -71,7 +85,10 @@ function GroupRow({
         }
       }}
     >
-      <div className={`${styles.cell} ${styles.cellCheckbox}`}>
+      <div
+        className={`${styles.cell} ${styles.cellCheckbox}`}
+        style={getCheckboxColumnStyle()}
+      >
         <TriStateCheckbox
           state={group.checkboxState}
           onChange={onToggleCheck}
@@ -80,11 +97,19 @@ function GroupRow({
         />
       </div>
 
-      <div className={`${styles.cell} ${styles.cellSn}`}>{formatSnRange(group.results)}</div>
-      <div className={`${styles.cell} ${styles.cellCount}`}>{group.results.length}</div>
+      <div className={`${styles.cell} ${styles.cellSn}`} style={getColumnStyle(columnWidths, 'sn')}>
+        {formatSnRange(group.results)}
+      </div>
+      <div className={`${styles.cell} ${styles.cellCount}`} style={getColumnStyle(columnWidths, 'count')}>
+        {group.results.length}
+      </div>
 
       {showFoundOn && (
-        <div className={`${styles.cell} ${styles.cellFoundOn} ${styles.groupPageCell}`} title={group.title}>
+        <div
+          className={`${styles.cell} ${styles.cellFoundOn} ${styles.groupPageCell}`}
+          style={getColumnStyle(columnWidths, 'foundOn')}
+          title={group.title}
+        >
           <button
             type="button"
             className={styles.expandBtn}
@@ -122,9 +147,9 @@ function GroupRow({
         </div>
       )}
 
-      <div className={`${styles.cell} ${styles.cellUrl}`}></div>
+      <div className={`${styles.cell} ${styles.cellUrl}`} style={getColumnStyle(columnWidths, 'url')}></div>
 
-      <div className={`${styles.cell} ${styles.cellStatus}`}>
+      <div className={`${styles.cell} ${styles.cellStatus}`} style={getColumnStyle(columnWidths, 'status')}>
         <div className={styles.groupStatusSummary}>
           <span className={styles.groupStatOk}>{group.okCount} OK</span>
           <span className={styles.groupStatWarning}>{group.warningCount} WARN</span>
@@ -132,10 +157,11 @@ function GroupRow({
         </div>
       </div>
 
-      <div className={`${styles.cell} ${styles.cellTime}`}>—</div>
-      <div className={`${styles.cell} ${styles.cellScreenshot}`}>—</div>
+      <div className={`${styles.cell} ${styles.cellTime}`} style={getColumnStyle(columnWidths, 'time')}>—</div>
+      <div className={`${styles.cell} ${styles.cellScreenshot}`} style={getColumnStyle(columnWidths, 'screenshot')}>—</div>
       <div
         className={`${styles.cell} ${styles.cellTimestamp}`}
+        style={getColumnStyle(columnWidths, 'timestamp')}
         title={checkedAtDate ? checkedAtDate.toLocaleString() : 'No check time'}
       >
         {checkedAtDate ? checkedAtDate.toLocaleTimeString() : '—'}
@@ -149,12 +175,14 @@ function ResultRow({
   style,
   showFoundOn,
   groupTitle,
+  columnWidths,
   onOpenScreenshot,
 }: {
   result: LinkCheckResult
   style: React.CSSProperties
   showFoundOn: boolean
   groupTitle: string
+  columnWidths: Record<ColumnKey, number>
   onOpenScreenshot: (result: LinkCheckResult) => void
 }) {
   const rowClass = isBroken(result.errorCategory)
@@ -182,7 +210,10 @@ function ResultRow({
 
   return (
     <div className={rowClassName} style={style}>
-      <div className={`${styles.cell} ${styles.cellCheckbox}`}>
+      <div
+        className={`${styles.cell} ${styles.cellCheckbox}`}
+        style={getCheckboxColumnStyle()}
+      >
         <TriStateCheckbox
           state={isRowChecked ? 'checked' : 'unchecked'}
           onChange={() => toggleRowCheck(result.url, result.checkedAt)}
@@ -190,16 +221,26 @@ function ResultRow({
         />
       </div>
 
-      <div className={`${styles.cell} ${styles.cellSn}`}>{result.sn ?? '—'}</div>
-      <div className={`${styles.cell} ${styles.cellCount}`}>—</div>
+      <div className={`${styles.cell} ${styles.cellSn}`} style={getColumnStyle(columnWidths, 'sn')}>
+        {result.sn ?? '—'}
+      </div>
+      <div className={`${styles.cell} ${styles.cellCount}`} style={getColumnStyle(columnWidths, 'count')}>—</div>
 
       {showFoundOn && (
-        <div className={`${styles.cell} ${styles.cellFoundOn} ${styles.childFoundOn}`} title={groupTitle}>
+        <div
+          className={`${styles.cell} ${styles.cellFoundOn} ${styles.childFoundOn}`}
+          style={getColumnStyle(columnWidths, 'foundOn')}
+          title={groupTitle}
+        >
           ↳
         </div>
       )}
 
-      <div className={`${styles.cell} ${styles.cellUrl} ${styles.childLinkCell}`} title={result.url}>
+      <div
+        className={`${styles.cell} ${styles.cellUrl} ${styles.childLinkCell}`}
+        style={getColumnStyle(columnWidths, 'url')}
+        title={result.url}
+      >
         <div className={styles.linkCellContent}>
           <ExternalLinkCell
             url={result.url}
@@ -210,15 +251,15 @@ function ResultRow({
         </div>
       </div>
 
-      <div className={`${styles.cell} ${styles.cellStatus}`}>
+      <div className={`${styles.cell} ${styles.cellStatus}`} style={getColumnStyle(columnWidths, 'status')}>
         <div className={styles.statusContainer}>
           <StatusBadge result={result} />
         </div>
       </div>
-      <div className={`${styles.cell} ${styles.cellTime}`}>
+      <div className={`${styles.cell} ${styles.cellTime}`} style={getColumnStyle(columnWidths, 'time')}>
         {formatResponseTime(result.responseTime)}
       </div>
-      <div className={`${styles.cell} ${styles.cellScreenshot}`}>
+      <div className={`${styles.cell} ${styles.cellScreenshot}`} style={getColumnStyle(columnWidths, 'screenshot')}>
         {result.screenshotPath ? (
           <button
             className={styles.screenshotBtn}
@@ -237,7 +278,11 @@ function ResultRow({
           </span>
         ) : needsScreenshot ? 'N/A' : '—'}
       </div>
-      <div className={`${styles.cell} ${styles.cellTimestamp}`} title={formatCheckedAt(result.checkedAt)}>
+      <div
+        className={`${styles.cell} ${styles.cellTimestamp}`}
+        style={getColumnStyle(columnWidths, 'timestamp')}
+        title={formatCheckedAt(result.checkedAt)}
+      >
         {formatCheckedAtTime(result.checkedAt)}
       </div>
     </div>
@@ -252,6 +297,7 @@ export function ReportTable() {
   const sortColumn = useAppStore((s) => s.sortColumn)
   const sortDirection = useAppStore((s) => s.sortDirection)
   const toggleSort = useAppStore((s) => s.toggleSort)
+  const columnWidths = useAppStore((s) => s.columnWidths)
 
   const filteredResults = useAppStore(selectFilteredResults)
   const brokenCount = useAppStore((s) => selectBrokenResults(s).length)
@@ -293,6 +339,8 @@ export function ReportTable() {
     overscan: 10,
   })
 
+  const tableWidth = useMemo(() => computeTableWidth(columnWidths), [columnWidths])
+
   if (totalCount === 0) {
     return (
       <div className={styles.empty}>
@@ -316,56 +364,61 @@ export function ReportTable() {
         expanded={expanded}
       />
 
-      <TableHeader
-        showFoundOn={showFoundOn}
-        sortColumn={sortColumn}
-        sortDirection={sortDirection}
-        onToggleSort={toggleSort}
-      />
-
       <div ref={parentRef} className={styles.scrollContainer}>
-        <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
-          {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-            const row = displayRows[virtualRow.index]
-            const rowStyle: React.CSSProperties = {
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: ROW_HEIGHT,
-              transform: `translateY(${virtualRow.start}px)`,
-            }
+        <div style={{ minWidth: tableWidth }}>
+          <TableHeader
+            showFoundOn={showFoundOn}
+            sortColumn={sortColumn}
+            sortDirection={sortDirection}
+            onToggleSort={toggleSort}
+          />
 
-            if (row.type === 'group') {
+          <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const row = displayRows[virtualRow.index]
+              const rowStyle: React.CSSProperties = {
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                minWidth: tableWidth,
+                height: ROW_HEIGHT,
+                transform: `translateY(${virtualRow.start}px)`,
+              }
+
+              if (row.type === 'group') {
+                return (
+                  <GroupRow
+                    key={`group:${row.group.key}`}
+                    group={row.group}
+                    style={rowStyle}
+                    showFoundOn={showFoundOn}
+                    columnWidths={columnWidths}
+                    isExpanded={expanded.expandedGroups.has(row.group.key)}
+                    onToggleExpand={() => expanded.toggleGroup(row.group.key)}
+                    onToggleCheck={(checked) => {
+                      setRowsChecked(
+                        row.group.results.map((result) => ({ url: result.url, checkedAt: result.checkedAt })),
+                        checked,
+                      )
+                    }}
+                  />
+                )
+              }
+
               return (
-                <GroupRow
-                  key={`group:${row.group.key}`}
-                  group={row.group}
-                  style={rowStyle}
+                <ResultRow
+                  key={`child:${row.groupKey}:${getResultKey(row.result)}`}
+                  result={row.result}
+                  groupTitle={row.groupTitle}
                   showFoundOn={showFoundOn}
-                  isExpanded={expanded.expandedGroups.has(row.group.key)}
-                  onToggleExpand={() => expanded.toggleGroup(row.group.key)}
-                  onToggleCheck={(checked) => {
-                    setRowsChecked(
-                      row.group.results.map((result) => ({ url: result.url, checkedAt: result.checkedAt })),
-                      checked,
-                    )
-                  }}
+                  columnWidths={columnWidths}
+                  onOpenScreenshot={selectResult}
+                  style={rowStyle}
                 />
               )
-            }
-
-            return (
-              <ResultRow
-                key={`child:${row.groupKey}:${getResultKey(row.result)}`}
-                result={row.result}
-                groupTitle={row.groupTitle}
-                showFoundOn={showFoundOn}
-                onOpenScreenshot={selectResult}
-                style={rowStyle}
-              />
-            )
-          })}
+            })}
+          </div>
         </div>
       </div>
 
