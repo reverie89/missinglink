@@ -1,4 +1,4 @@
-import { isBroken, isWarning } from '../../../shared/types'
+import { isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import type { AppState } from '../store/useAppStore'
 
@@ -30,6 +30,36 @@ export const selectWarningResults = (state: AppState) =>
 
 export const selectOkResults = (state: AppState) =>
   getCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
+
+/**
+ * Per-stage counts over the result array, for the progress text. Only the two
+ * stages the UI surfaces are counted: `checking` (HTTP in flight) and
+ * `completed`. `total` includes every row, so transient STARTED / SCREENSHOT_*
+ * rows sit in `total` but in neither counter — `checking + completed` may
+ * therefore be briefly less than `total` while queued or screenshotting work
+ * exists. Derived from the same array the table renders, so it can never drift
+ * out of sync with the displayed rows.
+ */
+export interface StageCounts {
+  checking: number
+  completed: number
+  total: number
+}
+
+export const selectStageCounts = (state: AppState): StageCounts => {
+  const results = getCurrentResults(state)
+  let checking = 0
+  let completed = 0
+  for (const r of results) {
+    switch (r.currentStep) {
+      case LinkCheckStep.HTTP_REQUEST:
+      case LinkCheckStep.HTTP_COMPLETE:        checking++; break
+      case LinkCheckStep.COMPLETE:
+      default:                                 completed++
+    }
+  }
+  return { checking, completed, total: results.length }
+}
 
 export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
   let base: LinkCheckResult[]

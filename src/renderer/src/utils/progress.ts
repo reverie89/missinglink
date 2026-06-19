@@ -1,11 +1,9 @@
-import type { ProgressUpdate } from '../../../shared/types'
-
 /**
- * Percentage of a check operation that has completed, as a rounded integer 0–100.
- * Replaces the triplicated `Math.round((checked / Math.max(total, 1)) * 100)`
- * formula that was inlined in TopBar.
+ * Percentage of an operation that has finished (rows that reached COMPLETE) as
+ * a rounded integer 0–100. Takes the *completed* row count and the *discovered*
+ * total (links found to check), both of which the UI derives from the shared
+ * result array — so the bar can never disagree with the per-stage counters.
  */
-export function progressPct(progress: ProgressUpdate | null): number {
-  if (!progress) return 0
-  return Math.round((progress.checked / Math.max(progress.total, 1)) * 100)
+export function stageProgressPct(completed: number, discovered: number): number {
+  return Math.round((completed / Math.max(discovered, 1)) * 100)
 }

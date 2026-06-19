@@ -1,7 +1,6 @@
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { join } from 'path'
 import { registerIpcHandlers } from './ipc/handlers'
-import { clearAllScreenshots } from './services/screenshotService'
 
 // Prevent multiple instances
 if (!app.requestSingleInstanceLock()) {
@@ -50,7 +49,6 @@ app.on('browser-window-created', (_event, win) => {
 })
 
 app.whenReady().then(() => {
-  clearAllScreenshots()
   createWindow()
 
   app.on('activate', () => {

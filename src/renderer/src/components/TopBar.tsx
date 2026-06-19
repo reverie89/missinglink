@@ -4,7 +4,8 @@ import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
 import { processUrls, validateUrl } from '../../../shared/urlValidator'
 import { toErrorMessage } from '../utils/errors'
-import { progressPct } from '../utils/progress'
+import { stageProgressPct } from '../utils/progress'
+import { selectStageCounts } from '../selectors/results'
 import { OperationControls } from './OperationControls'
 import styles from './TopBar.module.css'
 
@@ -22,6 +23,9 @@ export function TopBar() {
   const setCrawlDomain = useAppStore((s) => s.setCrawlDomain)
   const crawlResults = useAppStore((s) => s.crawlResults)
   const selectedResult = useAppStore((s) => s.selectedResult)
+  // Per-stage counts derived from the result array — single source of truth shared
+  // with the table, so the progress text can never drift out of sync with the rows.
+  const stages = useAppStore(selectStageCounts)
 
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
@@ -120,8 +124,11 @@ export function TopBar() {
 
   const isCrawl = mode === 'crawl'
 
-  // Progress is shown from the global progress state (the active operation).
-  const pct = progressPct(progress)
+  // Progress-bar fill = completed rows / discovered links. Both come from the
+  // shared result array (stages) + the main-process `total`, so it can't
+  // disagree with the per-stage counters shown next to it.
+  const discovered = progress?.total ?? stages.total
+  const pct = stageProgressPct(stages.completed, discovered)
 
   return (
     <div className={styles.topBar}>
@@ -273,8 +280,9 @@ export function TopBar() {
         </>
       )}
 
-      {/* Progress */}
-      {(isProcessing || (progress && progress.checked > 0)) && (
+      {/* Progress — per-stage counts all derive from the same result array as
+          the table, so the bar and counters can never drift out of sync. */}
+      {(isProcessing || stages.total > 0) && (
         <div className={styles.progressRow}>
           <div className={styles.progressBar}>
             <div className={styles.progressFill} style={{ width: `${pct}%` }} />
@@ -283,12 +291,8 @@ export function TopBar() {
             {isCrawl && progress?.pagesCrawled != null && (
               <>{progress.pagesCrawled} pages crawled{' · '}</>
             )}
-            {progress?.checked ?? 0}/{progress?.total ?? 1} links checked
-            {' · '}
-            <span className={styles.brokenCount}>{progress?.brokenCount ?? 0} broken</span>
-            {progress && progress.warningCount > 0 && (
-              <>{' · '}<span className={styles.warningCount}>{progress.warningCount} warnings</span></>
-            )}
+            checking {stages.checking}/{discovered} pages{' & '}links
+            {' · '}{stages.completed} completed
           </span>
         </div>
       )}

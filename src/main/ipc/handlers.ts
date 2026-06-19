@@ -126,6 +126,9 @@ async function runOperation(win: BrowserWindow, runner: OperationRunner): Promis
 
   // Close any existing browser before starting a new operation
   await closeBrowser()
+  // Start every run with a clean screenshots folder — no stale files from
+  // previous runs. Safe because results (and their sn) are rebuilt per run.
+  clearAllScreenshots()
 
   let snCounter = 0
   const pendingScreenshotTasks = new Set<Promise<void>>()

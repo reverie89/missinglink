@@ -30,3 +30,34 @@ export function formatDuration(ms: number): string {
 export function formatResponseTime(ms: number | null | undefined, fallback = '—'): string {
   return ms != null ? `${ms}ms` : fallback
 }
+
+/**
+ * Compress a list of results' serial numbers into a compact range string, e.g.
+ * `[1..87]` → "1 - 87", `[88]` → "88", `[1..5, 7, 9..11]` → "1 - 5, 7, 9 - 11".
+ * Used for the group row's S/N cell. Returns "—" when no SNs are present.
+ */
+export function formatSnRange(results: ReadonlyArray<{ sn?: number | null }>): string {
+  const sns = Array.from(
+    new Set(results.map((r) => r.sn).filter((sn): sn is number => sn != null)),
+  ).sort((a, b) => a - b)
+
+  if (sns.length === 0) return '—'
+
+  const segments: string[] = []
+  let runStart = sns[0]
+  let prev = sns[0]
+
+  for (let i = 1; i < sns.length; i += 1) {
+    const current = sns[i]
+    if (current === prev + 1) {
+      prev = current
+      continue
+    }
+    segments.push(runStart === prev ? `${runStart}` : `${runStart} - ${prev}`)
+    runStart = current
+    prev = current
+  }
+  segments.push(runStart === prev ? `${runStart}` : `${runStart} - ${prev}`)
+
+  return segments.join(', ')
+}

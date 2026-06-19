@@ -764,7 +764,7 @@ export async function closeBrowser(): Promise<void> {
 
 /**
  * Delete all screenshot files.
- * Called on app startup and when Clear button is used.
+ * Called at the start of every run and when the Clear button is used.
  */
 export function clearAllScreenshots(): void {
   const screenshotsDir = getScreenshotsDir()

@@ -16,7 +16,7 @@ import {
   DIRECT_CHECKS_GROUP_KEY,
   getResultKey,
 } from '../utils/results'
-import { formatCheckedAt, formatCheckedAtTime, formatResponseTime } from '../utils/format'
+import { formatCheckedAt, formatCheckedAtTime, formatResponseTime, formatSnRange } from '../utils/format'
 import { StatusBadge } from './StatusBadge'
 import { TableHeader } from './TableHeader'
 import { FilterBar } from './FilterBar'
@@ -80,7 +80,7 @@ function GroupRow({
         />
       </div>
 
-      <div className={`${styles.cell} ${styles.cellSn}`}>—</div>
+      <div className={`${styles.cell} ${styles.cellSn}`}>{formatSnRange(group.results)}</div>
       <div className={`${styles.cell} ${styles.cellCount}`}>{group.results.length}</div>
 
       {showFoundOn && (
@@ -370,10 +370,7 @@ export function ReportTable() {
       </div>
 
       <div className={styles.footer}>
-        <span>
-          {groupedResults.length} pages · {filteredResults.length} links shown
-          {filteredResults.length !== totalCount && ` of ${totalCount} total`}
-        </span>
+        <span>{groupedResults.length} pages</span>
         <span className={styles.footerRight}>
           {brokenCount > 0 && <span className={styles.brokenStat}>{brokenCount} broken</span>}
           {warningCount > 0 && <span className={styles.warningStat}>{warningCount} warnings</span>}

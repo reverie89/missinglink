@@ -173,7 +173,7 @@
 }
 
 .cellCheckbox   { width: 36px; flex-shrink: 0; text-align: center; }
-.cellSn         { width: 48px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
+.cellSn         { width: 76px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
 .cellCount      { width: 60px; flex-shrink: 0; color: var(--color-text-dim); text-align: right; }
 .cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
 .cellFoundOn    { width: 200px; flex-shrink: 0; color: var(--color-text-dim); font-size: 0.78rem; }
