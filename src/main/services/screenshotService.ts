@@ -1,16 +1,50 @@
 import { app, BrowserWindow, Rectangle } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import Jimp from 'jimp'
+import { Jimp, intToRGBA, rgbaToInt, loadFont, type JimpInstance } from 'jimp'
+import { SANS_16_WHITE } from 'jimp/fonts'
+import { createAbortError } from './httpShared'
+import { OPERATION_TIMEOUT_MS, SCREENSHOT_WINDOW_SIZE, WINDOW_BG_COLOR, WINDOW_MIN } from '../config'
 
-const SCREENSHOT_WIDTH = 1280
-const SCREENSHOT_HEIGHT = 800
 const SCREENSHOT_QUALITY = 85
-const SCREENSHOT_TIMEOUT_MS = 15_000
-const CLEANUP_AGE_DAYS = 30
+const SCREENSHOT_TIMEOUT_MS = OPERATION_TIMEOUT_MS
+const SCREENSHOT_WIDTH = SCREENSHOT_WINDOW_SIZE.width
+const SCREENSHOT_HEIGHT = SCREENSHOT_WINDOW_SIZE.height
 const CLIP_PADDING = 80
 const TARGET_LOOKUP_RETRIES = 12
 const TARGET_LOOKUP_INTERVAL_MS = 300
+
+// Highlight annotation colors (#ef4444 = broken-link red) as packed RGBA ints.
+const HIGHLIGHT_BORDER = 0xef4444ff // 100% alpha — 4px outline
+const HIGHLIGHT_FILL = 0xef444426   // ~15% alpha — inner fill
+const HIGHLIGHT_GLOW = 0xef444459   // ~35% alpha — outer glow
+const HIGHLIGHT_BORDER_THICKNESS = 4
+const HIGHLIGHT_OUTSET_X = 10       // px the glow extends left/right of the box
+const HIGHLIGHT_OUTSET_BOTTOM = 10  // px the glow extends below the box
+const HIGHLIGHT_INSET = 6           // px inward from the element rect to the highlight box
+const HIGHLIGHT_MIN_BOX = 24        // minimum highlight width/height
+
+// "Broken Link" label dimensions (drawn as a filled box above the highlight).
+const LABEL_WIDTH = 100
+const LABEL_HEIGHT = 22
+const LABEL_OFFSET_Y = 19           // label sits above the highlight top edge
+
+// BGRA bitmap marker thresholds (markers are injected 4×4 divs, see TARGET_LOOKUP_SCRIPT).
+const MARKER_CHANNEL_THRESHOLD = 200  // R or B must exceed this for a marker hit
+const MARKER_ANTI_THRESHOLD = 30      // the off-channel must be below this
+
+// Injected ground-truth pixel markers: a magenta div at the element's top-left
+// and a cyan div at its bottom-right, read back from the captured bitmap to
+// pin exact coordinates/dimensions. The two colors are distinguished by the
+// BGRA thresholds above, so they must stay distinct hues.
+const MARKER_ID_TL = '__ml_marker__'
+const MARKER_ID_BR = '__ml_marker_br__'
+const MARKER_COLOR_TL = '#FF00FF' // magenta — top-left
+const MARKER_COLOR_BR = '#00FFFF' // cyan — bottom-right
+const MARKER_Z_INDEX = 2147483647
+
+// Maximum height of the clipped screenshot around a broken link.
+const TARGET_MAX_CLIP_HEIGHT = 420
 let resolvedPackagedScreenshotsDir: string | null = null
 
 interface CaptureScreenshotResult {
@@ -20,12 +54,6 @@ interface CaptureScreenshotResult {
 }
 
 const activeScreenshotWindows = new Set<BrowserWindow>()
-
-function createAbortError(): Error {
-  const err = new Error('Screenshot capture aborted')
-  err.name = 'AbortError'
-  return err
-}
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
@@ -215,35 +243,38 @@ async function annotateHighlight(
   signal?: AbortSignal,
 ): Promise<Buffer> {
   throwIfAborted(signal)
-  const image = await Jimp.read(jpegBuffer)
-  const red = 0xef4444ff   // #ef4444 fully opaque for border
-  const redFill = 0xef444426  // ~15% alpha fill
-  const redGlow = 0xef444459  // ~35% alpha glow
+  // `Jimp.read` returns a `JimpInstance`, but Jimp v1's typings re-export the
+  // instance type in a way TS sees as structurally identical-but-unrelated to
+  // the named `JimpInstance` import (the "two different types with this name
+  // exist, but they are unrelated" error). The runtime instance is a real
+  // JimpInstance, so narrow at this single boundary rather than loosening the
+  // draw helpers' parameter types.
+  const image = (await Jimp.read(jpegBuffer)) as JimpInstance
 
-  // Outer glow rect (10px outset left/right/bottom only; no upward bleed)
-  drawFilledRect(image, Math.max(0, imgX - 10), imgY, w + 20, h + 10, redGlow, signal)
+  // Outer glow rect (outset left/right/bottom only; no upward bleed)
+  drawFilledRect(image, Math.max(0, imgX - HIGHLIGHT_OUTSET_X), imgY, w + HIGHLIGHT_OUTSET_X * 2, h + HIGHLIGHT_OUTSET_BOTTOM, HIGHLIGHT_GLOW, signal)
   // Inner fill
-  drawFilledRect(image, imgX, imgY, w, h, redFill, signal)
-  // 4px border
-  drawBorderRect(image, imgX, imgY, w, h, red, 4, signal)
+  drawFilledRect(image, imgX, imgY, w, h, HIGHLIGHT_FILL, signal)
+  // Border
+  drawBorderRect(image, imgX, imgY, w, h, HIGHLIGHT_BORDER, HIGHLIGHT_BORDER_THICKNESS, signal)
 
   // "Broken Link" label background — anchored to top of highlight box
   const labelY = imgY
-  drawFilledRect(image, imgX, labelY - 19, 100, 22, red, signal)
+  drawFilledRect(image, imgX, labelY - LABEL_OFFSET_Y, LABEL_WIDTH, LABEL_HEIGHT, HIGHLIGHT_BORDER, signal)
 
   // Text via built-in jimp font — non-fatal: box/border are the critical annotation
   try {
-    const font = await Jimp.loadFont(Jimp.FONT_SANS_16_WHITE)
-    image.print(font, imgX + 4, labelY - 20, 'Broken Link')
+    const font = await loadFont(SANS_16_WHITE)
+    image.print({ font, x: imgX + 4, y: labelY - 20, text: 'Broken Link' })
   } catch {
     // label text optional; box and border are already drawn
   }
 
-  return image.getBufferAsync(Jimp.MIME_JPEG)
+  return image.getBuffer('image/jpeg')
 }
 
 function drawFilledRect(
-  image: Jimp,
+  image: JimpInstance,
   x: number,
   y: number,
   w: number,
@@ -256,10 +287,10 @@ function drawFilledRect(
     if (py % 8 === 0) throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       // Alpha blend onto existing pixel
-      const src = Jimp.intToRGBA(color)
-      const dst = Jimp.intToRGBA(image.getPixelColor(px, py))
+      const src = intToRGBA(color)
+      const dst = intToRGBA(image.getPixelColor(px, py))
       const a = src.a / 255
-      const blended = Jimp.rgbaToInt(
+      const blended = rgbaToInt(
         Math.round(src.r * a + dst.r * (1 - a)),
         Math.round(src.g * a + dst.g * (1 - a)),
         Math.round(src.b * a + dst.b * (1 - a)),
@@ -271,7 +302,7 @@ function drawFilledRect(
 }
 
 function drawBorderRect(
-  image: Jimp,
+  image: JimpInstance,
   x: number,
   y: number,
   w: number,
@@ -294,6 +325,30 @@ function drawBorderRect(
   }
 }
 
+/**
+ * Scan a BGRA bitmap for the first pixel matching `match`, in reading order.
+ * Used to locate the injected magenta/cyan ground-truth markers (see
+ * TARGET_LOOKUP_SCRIPT). Returns the pixel coords, or null if not found.
+ */
+function findMarker(
+  raw: Buffer,
+  width: number,
+  height: number,
+  signal: AbortSignal | undefined,
+  match: (b: number, g: number, r: number) => boolean,
+): { x: number; y: number } | null {
+  for (let py = 0; py < height; py++) {
+    if (py % 16 === 0 && signal?.aborted) throw createAbortError()
+    for (let px = 0; px < width; px++) {
+      const i = (py * width + px) * 4
+      if (match(raw[i], raw[i + 1], raw[i + 2])) {
+        return { x: px, y: py }
+      }
+    }
+  }
+  return null
+}
+
 async function writeCapture(
   win: BrowserWindow,
   outputPath: string,
@@ -313,32 +368,16 @@ async function writeCapture(
   if (highlight && clip) {
     const raw = nativeImg.toBitmap()  // BGRA, stride = width * 4
     const { width: imgW, height: imgH } = nativeImg.getSize()
-    
-    // Find magenta marker (top-left) - BGRA layout: [B, G, R, A] — magenta = B≈255, G≈0, R≈255
-    outerMagenta: for (let py = 0; py < imgH; py++) {
-      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
-      for (let px = 0; px < imgW; px++) {
-        const i = (py * imgW + px) * 4
-        if (raw[i] > 200 && raw[i + 1] < 30 && raw[i + 2] > 200) {
-          foundImgX = px
-          foundImgY = py
-          break outerMagenta
-        }
-      }
-    }
-    
-    // Find cyan marker (bottom-right) - BGRA layout: [B, G, R, A] — cyan = B≈255, G≈255, R≈0
-    outerCyan: for (let py = 0; py < imgH; py++) {
-      if (py % 16 === 0 && signal?.aborted) throw createAbortError()
-      for (let px = 0; px < imgW; px++) {
-        const i = (py * imgW + px) * 4
-        if (raw[i] > 200 && raw[i + 1] > 200 && raw[i + 2] < 30) {
-          foundBrX = px
-          foundBrY = py
-          break outerCyan
-        }
-      }
-    }
+
+    // BGRA layout: [B, G, R, A]. Magenta (top-left) = B≈255, G≈0, R≈255.
+    const magenta = findMarker(raw, imgW, imgH, signal, (b, g, r) =>
+      b > MARKER_CHANNEL_THRESHOLD && g < MARKER_ANTI_THRESHOLD && r > MARKER_CHANNEL_THRESHOLD)
+    if (magenta) { foundImgX = magenta.x; foundImgY = magenta.y }
+
+    // Cyan (bottom-right) = B≈255, G≈255, R≈0.
+    const cyan = findMarker(raw, imgW, imgH, signal, (b, g, r) =>
+      b > MARKER_CHANNEL_THRESHOLD && g > MARKER_CHANNEL_THRESHOLD && r < MARKER_ANTI_THRESHOLD)
+    if (cyan) { foundBrX = cyan.x; foundBrY = cyan.y }
   }
 
   let buffer = nativeImg.toJPEG(SCREENSHOT_QUALITY)
@@ -380,20 +419,246 @@ async function writeCapture(
 }
 
 /**
+ * Builds the in-page script that locates the broken-link `<a>` element, scores
+ * candidates, scrolls it into view, and injects magenta/cyan ground-truth
+ * markers for later pixel-position detection. Returned as a string so the
+ * ~180-line logic is readable and lintable rather than inline in captureScreenshot.
+ *
+ * Returns `{ clip, highlight, coverage, targetElementHtml }` or `null`.
+ */
+function buildTargetLookupScript(opts: {
+  targetHref: string
+  targetPathWithSearch: string
+  padding: number
+  viewportWidth: number
+  viewportHeight: number
+  highlightInset: number
+  highlightMinBox: number
+  maxClipHeight: number
+}): string {
+  const targetHref = JSON.stringify(opts.targetHref)
+  const targetPathWithSearch = JSON.stringify(opts.targetPathWithSearch)
+  const padding = opts.padding
+  const viewportWidth = opts.viewportWidth
+  const viewportHeight = opts.viewportHeight
+  const highlightInset = opts.highlightInset
+  const highlightMinBox = opts.highlightMinBox
+  const maxClipHeight = opts.maxClipHeight
+
+  return `(async () => {
+    const targetHref = ${targetHref}
+    const targetPathWithSearch = ${targetPathWithSearch}
+    const padding = ${padding}
+    const viewportWidth = ${viewportWidth}
+    const viewportHeight = ${viewportHeight}
+    const highlightInset = ${highlightInset}
+    const highlightMinBox = ${highlightMinBox}
+    const maxClipHeight = ${maxClipHeight}
+    const anchors = Array.from(document.querySelectorAll('a[href]'))
+
+    const normalizeHref = (raw) => {
+      try {
+        const u = new URL(raw, window.location.href)
+        u.hash = ''
+        if (u.pathname !== '/' && u.pathname.endsWith('/')) {
+          u.pathname = u.pathname.slice(0, -1)
+        }
+        return decodeURIComponent(u.href).toLowerCase()
+      } catch {
+        return decodeURIComponent(String(raw ?? '')).toLowerCase()
+      }
+    }
+
+    const targetNormalized = normalizeHref(targetHref)
+    const slugSource = (targetPathWithSearch || '').split('?')[0].split('/').filter(Boolean).pop() || ''
+    const slugTokens = slugSource
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 3)
+
+    const matchesTarget = (a) => {
+      const raw = a.getAttribute('href') ?? ''
+      if (normalizeHref(raw) === targetNormalized || normalizeHref(a.href) === targetNormalized) {
+        return true
+      }
+      if (!targetPathWithSearch) return false
+      try {
+        const resolved = new URL(raw, window.location.href)
+        const pathWithSearch = resolved.pathname + resolved.search
+        return pathWithSearch === targetPathWithSearch
+      } catch {
+        return false
+      }
+    }
+
+    const candidates = anchors.filter(matchesTarget)
+    if (candidates.length === 0) return null
+
+    const isVisibleElement = (el) => {
+      let current = el
+      while (current && current !== document.body) {
+        const style = window.getComputedStyle(current)
+        if (
+          style.display === 'none' ||
+          style.visibility === 'hidden' ||
+          style.visibility === 'collapse' ||
+          Number(style.opacity) === 0
+        ) {
+          return false
+        }
+        current = current.parentElement
+      }
+      return true
+    }
+
+    const rectVisibleArea = (rect) => {
+      const visibleW = Math.max(0, Math.min(viewportWidth, rect.right) - Math.max(0, rect.left))
+      const visibleH = Math.max(0, Math.min(viewportHeight, rect.bottom) - Math.max(0, rect.top))
+      return visibleW * visibleH
+    }
+
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+    const settleLayout = async () => {
+      await nextFrame()
+      await nextFrame()
+    }
+    const scrollIntoViewNow = async (el) => {
+      const html = document.documentElement
+      const body = document.body
+      const prevHtml = html.style.scrollBehavior
+      const prevBody = body ? body.style.scrollBehavior : ''
+      html.style.scrollBehavior = 'auto'
+      if (body) body.style.scrollBehavior = 'auto'
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
+      await settleLayout()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      if (body) body.style.scrollBehavior = prevBody
+      html.style.scrollBehavior = prevHtml
+    }
+
+    const scoreCandidate = (a, rect) => {
+      if (rect.width <= 0 || rect.height <= 0) return Number.NEGATIVE_INFINITY
+      if (!isVisibleElement(a)) return Number.NEGATIVE_INFINITY
+
+      const fullArea = rect.width * rect.height
+      const visibleArea = rectVisibleArea(rect)
+      if (visibleArea <= 0) return Number.NEGATIVE_INFINITY
+
+      const visibleRatio = fullArea > 0 ? visibleArea / fullArea : 0
+      const text = (a.innerText || a.textContent || '').replace(/\\s+/g, ' ').trim()
+      const textLower = text.toLowerCase()
+      const textScore = Math.min(500, text.length * 8)
+      const areaScore = Math.min(500, visibleArea / 8)
+      const visibilityScore = Math.min(1000, visibleRatio * 1000)
+      const tokenHits = slugTokens.length
+        ? slugTokens.reduce((count, token) => (textLower.includes(token) ? count + 1 : count), 0)
+        : 0
+      const tokenScore = slugTokens.length ? (tokenHits / slugTokens.length) * 1800 : 0
+      const inMain = !!a.closest('main, article, [role="main"], #main, #content, .main-content, .content')
+      const inNavLike = !!a.closest('header, nav, footer, [role="navigation"], .breadcrumb')
+      return (
+        (inMain ? 1000 : 0) +
+        textScore +
+        areaScore +
+        visibilityScore +
+        tokenScore -
+        (inNavLike ? 600 : 0)
+      )
+    }
+
+    const candidateCoverage = (textLower) => {
+      if (!slugTokens.length) return 1
+      const tokenHits = slugTokens.reduce((count, token) => (textLower.includes(token) ? count + 1 : count), 0)
+      return tokenHits / slugTokens.length
+    }
+
+    const inspectCandidate = async (a) => {
+      await scrollIntoViewNow(a)
+      const rect = a.getBoundingClientRect()
+      const text = (a.innerText || a.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase()
+      const score = scoreCandidate(a, rect)
+      if (!Number.isFinite(score)) return null
+      return { link: a, rect, score, coverage: candidateCoverage(text) }
+    }
+
+    let best = null
+    for (const candidate of candidates) {
+      const inspected = await inspectCandidate(candidate)
+      if (!inspected) continue
+      if (!best || inspected.score > best.score) {
+        best = inspected
+      }
+    }
+
+    if (!best) return null
+    if (slugTokens.length >= 2 && best.coverage < 0.67) return null
+
+    await scrollIntoViewNow(best.link)
+    const rect = best.link.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+
+    const highlight = {
+      x: Math.max(0, Math.floor(rect.x - highlightInset)),
+      y: Math.max(0, Math.floor(rect.y - highlightInset)),
+      width: Math.max(highlightMinBox, Math.floor(rect.width + highlightInset * 2)),
+      height: Math.max(highlightMinBox, Math.floor(rect.height + highlightInset * 2)),
+    }
+
+    const x = Math.max(0, rect.x - padding)
+    const y = Math.max(0, rect.y - padding)
+    const maxWidth = Math.max(0, viewportWidth - x)
+    const maxHeight = Math.max(0, viewportHeight - y)
+
+    const width = Math.min(maxWidth, rect.width + padding * 2)
+    const height = Math.min(maxHeight, Math.min(maxClipHeight, rect.height + padding * 2))
+    if (width <= 0 || height <= 0) return null
+
+    // Inject magenta 4×4 marker at the element's top-left (position:fixed so no
+    // layout shift). capturePage will capture it as ground-truth pixel coordinates.
+    document.getElementById('${MARKER_ID_TL}')?.remove()
+    const __m = document.createElement('div')
+    __m.id = '${MARKER_ID_TL}'
+    __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:${MARKER_COLOR_TL};z-index:${MARKER_Z_INDEX};pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+    document.documentElement.appendChild(__m)
+
+    // Inject cyan 4×4 marker at the element's bottom-right to determine dimensions.
+    document.getElementById('${MARKER_ID_BR}')?.remove()
+    const __br = document.createElement('div')
+    __br.id = '${MARKER_ID_BR}'
+    __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:${MARKER_COLOR_BR};z-index:${MARKER_Z_INDEX};pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
+    document.documentElement.appendChild(__br)
+    await settleLayout()
+
+    return {
+      clip: { x, y, width, height },
+      highlight,
+      coverage: best.coverage,
+      targetElementHtml: best.link.outerHTML
+    }
+  })()`
+}
+
+/**
  * Captures a screenshot of `pageUrl`, clipped to the area around the `<a>`
  * element linking to `brokenLinkUrl` (with padding). Falls back to a full
  * viewport screenshot when the element cannot be located.
  *
- * @param pageUrl       The page to navigate to and screenshot.
- * @param filename      Base filename (without extension) for the saved image.
- * @param brokenLinkUrl Optional — the broken href to locate on the page.
+ * @param opts.pageUrl       The page to navigate to and screenshot.
+ * @param opts.filename      Base filename (without extension) for the saved image.
+ * @param opts.brokenLinkUrl Optional — the broken href to locate on the page.
+ * @param opts.signal        Shared abort signal (cancellation propagates here).
  */
+interface CaptureScreenshotOptions {
+  pageUrl: string
+  filename: string
+  brokenLinkUrl?: string
+  signal: AbortSignal
+}
+
 export async function captureScreenshot(
-  pageUrl: string,
-  filename: string,
-  brokenLinkUrl?: string,
-  signal?: AbortSignal,
+  opts: CaptureScreenshotOptions,
 ): Promise<CaptureScreenshotResult> {
+  const { pageUrl, filename, brokenLinkUrl, signal } = opts
   throwIfAborted(signal)
   const screenshotsDir = getScreenshotsDir()
   fs.mkdirSync(screenshotsDir, { recursive: true })
@@ -418,9 +683,9 @@ export async function captureScreenshot(
     show: false,
     width: SCREENSHOT_WIDTH,
     height: SCREENSHOT_HEIGHT,
-    minWidth: 800,
-    minHeight: 600,
-    backgroundColor: '#111827',
+    minWidth: WINDOW_MIN.width,
+    minHeight: WINDOW_MIN.height,
+    backgroundColor: WINDOW_BG_COLOR,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -435,11 +700,21 @@ export async function captureScreenshot(
       win.destroy()
     }
   }
-  signal?.addEventListener('abort', onAbort, { once: true })
+  signal.addEventListener('abort', onAbort, { once: true })
 
   try {
     await loadWithTimeout(win, pageUrl, signal)
     throwIfAborted(signal)
+
+    // Pause any embedded video/audio so it can't play or make sound during capture.
+    await win.webContents
+      .executeJavaScript(
+        `Array.from(document.querySelectorAll('video, audio')).forEach(m => {
+           try { m.pause(); m.muted = true; m.autoplay = false; } catch {}
+         })`,
+        true,
+      )
+      .catch(() => {})
 
     // Try to clip around the broken link and return its highlight box for UI overlay.
     let clip: Rectangle | undefined
@@ -450,195 +725,17 @@ export async function captureScreenshot(
         const targetPathWithSearch = `${targetUrl.pathname}${targetUrl.search}`
         for (let attempt = 0; attempt < TARGET_LOOKUP_RETRIES; attempt++) {
           const targetInfo = await win.webContents.executeJavaScript(
-            `(async () => {
-            const targetHref = ${JSON.stringify(brokenLinkUrl)}
-            const targetPathWithSearch = ${JSON.stringify(targetPathWithSearch)}
-            const padding = ${CLIP_PADDING}
-            const viewportWidth = ${SCREENSHOT_WIDTH}
-            const viewportHeight = ${SCREENSHOT_HEIGHT}
-            const anchors = Array.from(document.querySelectorAll('a[href]'))
-
-            const normalizeHref = (raw) => {
-              try {
-                const u = new URL(raw, window.location.href)
-                u.hash = ''
-                if (u.pathname !== '/' && u.pathname.endsWith('/')) {
-                  u.pathname = u.pathname.slice(0, -1)
-                }
-                return decodeURIComponent(u.href).toLowerCase()
-              } catch {
-                return decodeURIComponent(String(raw ?? '')).toLowerCase()
-              }
-            }
-
-            const targetNormalized = normalizeHref(targetHref)
-            const slugSource = (targetPathWithSearch || '').split('?')[0].split('/').filter(Boolean).pop() || ''
-            const slugTokens = slugSource
-              .toLowerCase()
-              .split(/[^a-z0-9]+/)
-              .filter((t) => t.length >= 3)
-
-            const matchesTarget = (a) => {
-              const raw = a.getAttribute('href') ?? ''
-              if (normalizeHref(raw) === targetNormalized || normalizeHref(a.href) === targetNormalized) {
-                return true
-              }
-              if (!targetPathWithSearch) return false
-              try {
-                const resolved = new URL(raw, window.location.href)
-                const pathWithSearch = resolved.pathname + resolved.search
-                return pathWithSearch === targetPathWithSearch
-              } catch {
-                return false
-              }
-            }
-
-            const candidates = anchors.filter(matchesTarget)
-            if (candidates.length === 0) return null
-
-            const isVisibleElement = (el) => {
-              let current = el
-              while (current && current !== document.body) {
-                const style = window.getComputedStyle(current)
-                if (
-                  style.display === 'none' ||
-                  style.visibility === 'hidden' ||
-                  style.visibility === 'collapse' ||
-                  Number(style.opacity) === 0
-                ) {
-                  return false
-                }
-                current = current.parentElement
-              }
-              return true
-            }
-
-            const rectVisibleArea = (rect) => {
-              const visibleW = Math.max(0, Math.min(viewportWidth, rect.right) - Math.max(0, rect.left))
-              const visibleH = Math.max(0, Math.min(viewportHeight, rect.bottom) - Math.max(0, rect.top))
-              return visibleW * visibleH
-            }
-
-            const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
-            const settleLayout = async () => {
-              await nextFrame()
-              await nextFrame()
-            }
-            const scrollIntoViewNow = async (el) => {
-              const html = document.documentElement
-              const body = document.body
-              const prevHtml = html.style.scrollBehavior
-              const prevBody = body ? body.style.scrollBehavior : ''
-              html.style.scrollBehavior = 'auto'
-              if (body) body.style.scrollBehavior = 'auto'
-              el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' })
-              await settleLayout()
-              await new Promise((resolve) => setTimeout(resolve, 50))
-              if (body) body.style.scrollBehavior = prevBody
-              html.style.scrollBehavior = prevHtml
-            }
-
-            const scoreCandidate = (a, rect) => {
-              if (rect.width <= 0 || rect.height <= 0) return Number.NEGATIVE_INFINITY
-              if (!isVisibleElement(a)) return Number.NEGATIVE_INFINITY
-
-              const fullArea = rect.width * rect.height
-              const visibleArea = rectVisibleArea(rect)
-              if (visibleArea <= 0) return Number.NEGATIVE_INFINITY
-
-              const visibleRatio = fullArea > 0 ? visibleArea / fullArea : 0
-              const text = (a.innerText || a.textContent || '').replace(/\\s+/g, ' ').trim()
-              const textLower = text.toLowerCase()
-              const textScore = Math.min(500, text.length * 8)
-              const areaScore = Math.min(500, visibleArea / 8)
-              const visibilityScore = Math.min(1000, visibleRatio * 1000)
-              const tokenHits = slugTokens.length
-                ? slugTokens.reduce((count, token) => (textLower.includes(token) ? count + 1 : count), 0)
-                : 0
-              const tokenScore = slugTokens.length ? (tokenHits / slugTokens.length) * 1800 : 0
-              const inMain = !!a.closest('main, article, [role="main"], #main, #content, .main-content, .content')
-              const inNavLike = !!a.closest('header, nav, footer, [role="navigation"], .breadcrumb')
-              return (
-                (inMain ? 1000 : 0) +
-                textScore +
-                areaScore +
-                visibilityScore +
-                tokenScore -
-                (inNavLike ? 600 : 0)
-              )
-            }
-
-            const candidateCoverage = (textLower) => {
-              if (!slugTokens.length) return 1
-              const tokenHits = slugTokens.reduce((count, token) => (textLower.includes(token) ? count + 1 : count), 0)
-              return tokenHits / slugTokens.length
-            }
-
-            const inspectCandidate = async (a) => {
-              await scrollIntoViewNow(a)
-              const rect = a.getBoundingClientRect()
-              const text = (a.innerText || a.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase()
-              const score = scoreCandidate(a, rect)
-              if (!Number.isFinite(score)) return null
-              return { link: a, rect, score, coverage: candidateCoverage(text) }
-            }
-
-            let best = null
-            for (const candidate of candidates) {
-              const inspected = await inspectCandidate(candidate)
-              if (!inspected) continue
-              if (!best || inspected.score > best.score) {
-                best = inspected
-              }
-            }
-
-            if (!best) return null
-            if (slugTokens.length >= 2 && best.coverage < 0.67) return null
-
-            await scrollIntoViewNow(best.link)
-            const rect = best.link.getBoundingClientRect()
-            if (rect.width <= 0 || rect.height <= 0) return null
-
-            const highlight = {
-              x: Math.max(0, Math.floor(rect.x - 6)),
-              y: Math.max(0, Math.floor(rect.y - 6)),
-              width: Math.max(24, Math.floor(rect.width + 12)),
-              height: Math.max(24, Math.floor(rect.height + 12)),
-            }
-
-            const x = Math.max(0, rect.x - padding)
-            const y = Math.max(0, rect.y - padding)
-            const maxWidth = Math.max(0, viewportWidth - x)
-            const maxHeight = Math.max(0, viewportHeight - y)
-
-            const width = Math.min(maxWidth, rect.width + padding * 2)
-            const height = Math.min(maxHeight, Math.min(420, rect.height + padding * 2))
-            if (width <= 0 || height <= 0) return null
-
-            // Inject magenta 4×4 marker at the element's top-left (position:fixed so no
-            // layout shift). capturePage will capture it as ground-truth pixel coordinates.
-            document.getElementById('__ml_marker__')?.remove()
-            const __m = document.createElement('div')
-            __m.id = '__ml_marker__'
-            __m.style.cssText = 'position:fixed;left:' + Math.floor(rect.x) + 'px;top:' + Math.floor(rect.y) + 'px;width:4px;height:4px;background:#FF00FF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
-            document.documentElement.appendChild(__m)
-
-            // Inject cyan 4×4 marker at the element's bottom-right to determine dimensions.
-            document.getElementById('__ml_marker_br__')?.remove()
-            const __br = document.createElement('div')
-            __br.id = '__ml_marker_br__'
-            __br.style.cssText = 'position:fixed;left:' + Math.floor(rect.x + rect.width) + 'px;top:' + Math.floor(rect.y + rect.height) + 'px;width:4px;height:4px;background:#00FFFF;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:none;box-sizing:content-box'
-            document.documentElement.appendChild(__br)
-            await settleLayout()
-
-            return { 
-              clip: { x, y, width, height }, 
-              highlight, 
-              coverage: best.coverage,
-              targetElementHtml: best.link.outerHTML
-            }
-          })()`,
-            true
+            buildTargetLookupScript({
+              targetHref: brokenLinkUrl,
+              targetPathWithSearch,
+              padding: CLIP_PADDING,
+              viewportWidth: SCREENSHOT_WIDTH,
+              viewportHeight: SCREENSHOT_HEIGHT,
+              highlightInset: HIGHLIGHT_INSET,
+              highlightMinBox: HIGHLIGHT_MIN_BOX,
+              maxClipHeight: TARGET_MAX_CLIP_HEIGHT,
+            }),
+            true,
           )
 
           const candidate = targetInfo as { clip?: unknown; highlight?: unknown } | null
@@ -669,11 +766,11 @@ export async function captureScreenshot(
     throwIfAborted(signal)
     return { outputPath, annotationError, targetElementHtml }
   } finally {
-    signal?.removeEventListener('abort', onAbort)
+    signal.removeEventListener('abort', onAbort)
     if (!win.isDestroyed()) {
       win.destroy()
     }
-    if (signal?.aborted) {
+    if (signal.aborted) {
       try { fs.unlinkSync(outputPath) } catch {}
     }
   }
@@ -690,7 +787,7 @@ export async function closeBrowser(): Promise<void> {
 
 /**
  * Delete all screenshot files.
- * Called on app startup and when Clear button is used.
+ * Called at the start of every run and when the Clear button is used.
  */
 export function clearAllScreenshots(): void {
   const screenshotsDir = getScreenshotsDir()
@@ -702,29 +799,6 @@ export function clearAllScreenshots(): void {
       fs.unlinkSync(filePath)
     } catch {
       // ignore files we can't delete
-    }
-  }
-}
-
-/**
- * Delete screenshot files older than CLEANUP_AGE_DAYS.
- * Called on app startup (legacy function for backward compatibility).
- */
-export function cleanupOldScreenshots(): void {
-  const screenshotsDir = getScreenshotsDir()
-  if (!fs.existsSync(screenshotsDir)) return
-
-  const cutoff = Date.now() - CLEANUP_AGE_DAYS * 24 * 60 * 60 * 1000
-
-  for (const file of fs.readdirSync(screenshotsDir)) {
-    const filePath = path.join(screenshotsDir, file)
-    try {
-      const stat = fs.statSync(filePath)
-      if (stat.mtimeMs < cutoff) {
-        fs.unlinkSync(filePath)
-      }
-    } catch {
-      // ignore files we can't stat or delete
     }
   }
 }

@@ -34,7 +34,7 @@ export async function exportToCsv(
     'Status Code',
     'Category',
     'Response Time (ms)',
-    'Error Details',
+    'Response Status Code',
     'Suggested Action',
     'Target Element HTML',
     'Screenshot File',

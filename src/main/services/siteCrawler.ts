@@ -1,22 +1,23 @@
-import Bottleneck from 'bottleneck'
 import {
   ErrorCategory,
   LinkCheckStep,
   isBroken,
   isWarning,
-  type ErrorDetails,
   type LinkCheckResult,
   type ProgressUpdate,
   type StepUpdate,
 } from '../../shared/types'
 import { getRandomProfile } from '../utils/browserProfiles'
-
-const REQUEST_TIMEOUT_MS = 15_000
-const RETRY_DELAY_MS = 1_000
-const MAX_CRAWL_PAGES = 2000
-const GLOBAL_CONCURRENCY = 10
-const PER_DOMAIN_CONCURRENCY = 2
-const PER_DOMAIN_MIN_TIME = 500
+import {
+  buildErrorDetails,
+  classifyStatus,
+  createRateLimiters,
+  extractDomain,
+  fetchWithRetry,
+  MAX_CRAWL_PAGES,
+  MAX_SUBSITEMAPS,
+  type RateLimiters,
+} from './httpShared'
 
 interface CrawlCheckOptions {
   onProgress: (update: ProgressUpdate) => void
@@ -26,15 +27,7 @@ interface CrawlCheckOptions {
   signal: AbortSignal
 }
 
-// ── Utilities ────────────────────────────────────────────────────────────────
-
-function extractDomain(url: string): string {
-  try {
-    return new URL(url).hostname
-  } catch {
-    return url
-  }
-}
+// ── Crawl-only utilities ────────────────────────────────────────────────────
 
 function normaliseUrl(url: string): string {
   try {
@@ -84,32 +77,7 @@ function isSitemapIndex(xml: string): boolean {
   return xml.includes('<sitemapindex')
 }
 
-function buildErrorDetails(category: ErrorCategory, rawError: string): ErrorDetails {
-  const map: Record<ErrorCategory, Omit<ErrorDetails, 'specificError' | 'isRetryable'>> = {
-    [ErrorCategory.OK]: { description: 'The link is accessible.', suggestedAction: 'No action needed.' },
-    [ErrorCategory.REDIRECT]: { description: 'The link redirects successfully to a working page.', suggestedAction: 'Consider updating to the final URL to avoid the redirect.' },
-    [ErrorCategory.NOT_FOUND]: { description: 'The page does not exist on the server.', suggestedAction: 'Remove or update this link.' },
-    [ErrorCategory.SERVER_ERROR]: { description: 'The server encountered an error while processing the request.', suggestedAction: 'Check again later; contact the site owner if persistent.' },
-    [ErrorCategory.NETWORK_ERROR]: { description: 'Could not establish a connection (DNS failure, refused, or SSL error).', suggestedAction: 'Verify the domain is correct and the site is online.' },
-    [ErrorCategory.TIMEOUT]: { description: 'The server did not respond within the time limit.', suggestedAction: 'Check again later; the site may be temporarily slow.' },
-    [ErrorCategory.REDIRECT_LOOP]: { description: 'The URL creates an infinite redirect chain.', suggestedAction: 'Remove this link; the redirect configuration is broken.' },
-    [ErrorCategory.BLOCKED]: { description: 'Access is restricted (authentication required or rate-limited).', suggestedAction: 'The link may work for authenticated users; verify manually.' },
-    [ErrorCategory.INVALID_URL]: { description: 'The URL is malformed and cannot be requested.', suggestedAction: 'Fix the URL format.' },
-  }
-  const entry = map[category]
-  const isRetryable = [ErrorCategory.SERVER_ERROR, ErrorCategory.TIMEOUT, ErrorCategory.NETWORK_ERROR].includes(category)
-  return { specificError: rawError, description: entry.description, suggestedAction: entry.suggestedAction, isRetryable }
-}
-
-// ── Fetch helpers ─────────────────────────────────────────────────────────────
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
-    const t = setTimeout(resolve, ms)
-    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
-  })
-}
+// ── Fetch helpers ───────────────────────────────────────────────────────────
 
 interface PageFetchResult {
   status: number | null
@@ -121,63 +89,40 @@ interface PageFetchResult {
   rawError?: string
 }
 
-async function fetchPage(url: string, signal: AbortSignal, retryCount = 0): Promise<PageFetchResult> {
-  const start = Date.now()
-  const profile = getRandomProfile()
+async function fetchPage(url: string, signal: AbortSignal): Promise<PageFetchResult> {
+  const outcome = await fetchWithRetry({ url, signal, headers: getRandomProfile().headers })
 
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: profile.headers,
-      redirect: 'follow',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-    })
-    const finalUrl = response.url || url
-    const responseTime = Date.now() - start
-    const { status } = response
-    const statusText = response.statusText || String(status)
-    const contentType = response.headers.get('content-type') ?? ''
-
-    let html: string | null = null
-    if (status >= 200 && status < 300 && contentType.includes('text/html')) {
-      html = await response.text()
+  if (!outcome.ok) {
+    return {
+      status: null,
+      statusText: outcome.statusText,
+      finalUrl: url,
+      responseTime: outcome.responseTime,
+      html: null,
+      errorCategory: outcome.category,
+      rawError: outcome.rawError,
     }
-
-    return { status, statusText, finalUrl, responseTime, html }
-  } catch (err: unknown) {
-    if (signal.aborted) throw err
-
-    const errName = (err as Error).name
-    const errMsg = (err as Error).message
-    const responseTime = Date.now() - start
-
-    if (errName === 'TimeoutError' || errName === 'AbortError') {
-      if (retryCount < 2) {
-        await delay(RETRY_DELAY_MS, signal)
-        return fetchPage(url, signal, retryCount + 1)
-      }
-      return { status: null, statusText: 'Timeout', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.TIMEOUT, rawError: 'Request timed out' }
-    }
-    if (errMsg.includes('ERR_TOO_MANY_REDIRECTS') || errMsg.includes('redirect')) {
-      return { status: null, statusText: 'Redirect Loop', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.REDIRECT_LOOP, rawError: errMsg }
-    }
-
-    if (retryCount === 0) {
-      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
-      return fetchPage(url, signal, retryCount + 1)
-    }
-
-    return { status: null, statusText: 'Network Error', finalUrl: url, responseTime, html: null, errorCategory: ErrorCategory.NETWORK_ERROR, rawError: errMsg }
   }
+
+  const { response, finalUrl, responseTime } = outcome
+  const { status } = response
+  const statusText = response.statusText || String(status)
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let html: string | null = null
+  if (status >= 200 && status < 300 && contentType.includes('text/html')) {
+    html = await response.text()
+  }
+
+  return { status, statusText, finalUrl, responseTime, html }
 }
 
 function pageResultToLinkResult(
   url: string,
   fetched: PageFetchResult,
   checkedAt: string,
-  foundOnPage?: string
+  foundOnPage?: string,
 ): LinkCheckResult {
-
   // Network-level errors
   if (fetched.errorCategory) {
     return {
@@ -194,30 +139,25 @@ function pageResultToLinkResult(
 
   const { status, statusText, finalUrl, responseTime } = fetched
   const isRedirected = finalUrl !== url
-
-  if (status! >= 200 && status! < 300) {
-    const category = isRedirected ? ErrorCategory.REDIRECT : ErrorCategory.OK
-    return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: category, errorDetails: buildErrorDetails(category, `${status} ${statusText}`), checkedAt, foundOnPage }
+  const category = classifyStatus(status, isRedirected)
+  return {
+    url,
+    finalUrl: isRedirected ? finalUrl : undefined,
+    status,
+    statusText,
+    responseTime,
+    errorCategory: category,
+    errorDetails: buildErrorDetails(category, `${status} ${statusText}`),
+    checkedAt,
+    foundOnPage,
   }
-  if (status === 401 || status === 403 || status === 429) {
-    return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: ErrorCategory.BLOCKED, errorDetails: buildErrorDetails(ErrorCategory.BLOCKED, `${status} ${statusText}`), checkedAt, foundOnPage }
-  }
-  if (status! >= 400 && status! < 500) {
-    return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: ErrorCategory.NOT_FOUND, errorDetails: buildErrorDetails(ErrorCategory.NOT_FOUND, `${status} ${statusText}`), checkedAt, foundOnPage }
-  }
-  if (status! >= 500) {
-    return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: ErrorCategory.SERVER_ERROR, errorDetails: buildErrorDetails(ErrorCategory.SERVER_ERROR, `${status} ${statusText}`), checkedAt, foundOnPage }
-  }
-
-  const category = isRedirected ? ErrorCategory.REDIRECT : ErrorCategory.OK
-  return { url, finalUrl: isRedirected ? finalUrl : undefined, status, statusText, responseTime, errorCategory: category, errorDetails: buildErrorDetails(category, `${status} ${statusText}`), checkedAt, foundOnPage }
 }
 
 function buildHttpCompleteStep(
   url: string,
   checkedAt: string,
   fetched: PageFetchResult,
-  foundOnPage?: string
+  foundOnPage?: string,
 ): StepUpdate {
   if (fetched.errorCategory) {
     return {
@@ -243,7 +183,7 @@ function buildHttpCompleteStep(
   }
 }
 
-// ── Sitemap discovery ─────────────────────────────────────────────────────────
+// ── Sitemap discovery ───────────────────────────────────────────────────────
 
 async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promise<string[]> {
   const candidates = new Set<string>()
@@ -278,7 +218,7 @@ async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promi
       if (isSitemapIndex(result.html)) {
         // Recursively process sub-sitemaps (first level only)
         const subSitemaps = parseSitemapUrls(result.html)
-        for (const sub of subSitemaps.slice(0, 50)) {
+        for (const sub of subSitemaps.slice(0, MAX_SUBSITEMAPS)) {
           await processSitemap(sub)
         }
       } else {
@@ -303,7 +243,7 @@ async function discoverSitemapUrls(hostname: string, signal: AbortSignal): Promi
   })
 }
 
-// ── Main crawl function ───────────────────────────────────────────────────────
+// ── Main crawl function ─────────────────────────────────────────────────────
 
 export async function crawlSite(startUrl: string, options: CrawlCheckOptions): Promise<void> {
   const { onProgress, onResult, onStepUpdate, waitForResume, signal } = options
@@ -326,24 +266,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
   }
 
   const startHostname = parsedStart.hostname
-
-  // Rate limiting
-  const globalLimiter = new Bottleneck({ maxConcurrent: GLOBAL_CONCURRENCY })
-  const onAbort = () => {
-    void globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-  }
-  signal.addEventListener('abort', onAbort, { once: true })
-  const domainLimiters = new Map<string, Bottleneck>()
-
-  const getDomainLimiter = (domain: string): Bottleneck => {
-    if (!domainLimiters.has(domain)) {
-      const child = globalLimiter.chain(
-        new Bottleneck({ maxConcurrent: PER_DOMAIN_CONCURRENCY, minTime: PER_DOMAIN_MIN_TIME })
-      )
-      domainLimiters.set(domain, child)
-    }
-    return domainLimiters.get(domain)!
-  }
+  const limiters: RateLimiters = createRateLimiters(signal)
 
   // Progress state
   let checked = 0
@@ -353,7 +276,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   // Crawl state
   const crawled = new Set<string>()     // pages whose HTML we've fetched
-  const checked_urls = new Set<string>() // URLs we've reported results for
+  const checkedUrls = new Set<string>() // URLs we've reported results for
   const crawlQueue: Array<{ url: string; foundOnPage?: string }> = []
 
   // External links to check after BFS (deduped)
@@ -371,7 +294,12 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   function emitProgress(currentUrl: string) {
     if (signal.aborted) return
-    const total = checked_urls.size + externalQueue.length
+    // `checkedUrls` already holds every distinct URL we've decided to check —
+    // internal pages (crawl seeds + discovered) AND external links. Each is
+    // added exactly once, so its size is the true discovered total. Do NOT add
+    // `externalQueue.length`: those same external links are already in
+    // `checkedUrls`, so summing the two double-counts them.
+    const total = checkedUrls.size
     onProgress({
       checked,
       total: Math.max(total, checked),
@@ -396,14 +324,14 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       // Seed queue with sitemap URLs (already normalised)
       for (const u of sitemapUrls) {
         const norm = normaliseUrl(u)
-        if (!checked_urls.has(norm)) {
-          checked_urls.add(norm)
+        if (!checkedUrls.has(norm)) {
+          checkedUrls.add(norm)
           crawlQueue.push({ url: norm })
         }
       }
     } else {
       // No sitemap — start from root
-      checked_urls.add(normStart)
+      checkedUrls.add(normStart)
       crawlQueue.push({ url: normStart })
     }
 
@@ -427,7 +355,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
         })
       }
 
-      const fetched = await getDomainLimiter(startHostname).schedule(async () => {
+      const fetched = await limiters.forDomain(startHostname).schedule(async () => {
         if (signal.aborted) return null
         return fetchPage(pageUrl, signal)
       })
@@ -449,8 +377,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       const links = extractLinks(fetched.html, fetched.finalUrl || pageUrl)
 
       for (const link of links) {
-        if (checked_urls.has(link)) continue
-        checked_urls.add(link)
+        if (checkedUrls.has(link)) continue
+        checkedUrls.add(link)
 
         try {
           const linkHostname = new URL(link).hostname
@@ -472,7 +400,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
     // Step 3: Check all external links concurrently
     const externalTasks = externalQueue.map(({ url, foundOnPage }) => {
       const domain = extractDomain(url)
-      return getDomainLimiter(domain).schedule(async () => {
+      return limiters.forDomain(domain).schedule(async () => {
         if (signal.aborted) return
         const checkedAt = new Date().toISOString()
         if (waitForResume) await waitForResume()
@@ -501,7 +429,6 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
     await Promise.allSettled(externalTasks)
   } finally {
-    signal.removeEventListener('abort', onAbort)
-    await globalLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+    await limiters.stop()
   }
 }

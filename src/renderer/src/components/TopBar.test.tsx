@@ -21,6 +21,8 @@ function createElectronApiMock(): ElectronApiMock {
   const checkUrls = vi.fn().mockResolvedValue(undefined)
   const crawlSite = vi.fn().mockResolvedValue(undefined)
 
+  // Partial mock — the global `window.electronAPI` type requires the full
+  // ElectronAPI shape, so cast to assign this subset of stubbed handlers.
   ;(window as any).electronAPI = {
     checkUrls,
     crawlSite,
@@ -36,7 +38,6 @@ function createElectronApiMock(): ElectronApiMock {
     onProgress: vi.fn().mockImplementation(() => () => {}),
     onResult: vi.fn().mockImplementation(() => () => {}),
     onStepUpdate: vi.fn().mockImplementation(() => () => {}),
-    onCancelled: vi.fn().mockImplementation(() => () => {}),
     onExportStatus: vi.fn().mockImplementation(() => () => {}),
   }
 

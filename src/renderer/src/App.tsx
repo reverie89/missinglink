@@ -1,7 +1,8 @@
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { TopBar } from './components/TopBar'
 import { ReportTable } from './components/ReportTable'
-import { ScreenshotModal } from './components/ScreenshotModal'
+import { DetailsModal } from './components/DetailsModal'
+import { Toast } from './components/Toast'
 import styles from './App.module.css'
 
 export function App() {
@@ -10,7 +11,8 @@ export function App() {
       <div className={styles.layout}>
         <TopBar />
         <ReportTable />
-        <ScreenshotModal />
+        <Toast />
+        <DetailsModal />
       </div>
     </ErrorBoundary>
   )

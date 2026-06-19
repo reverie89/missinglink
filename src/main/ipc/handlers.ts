@@ -15,9 +15,11 @@ import {
   clearAllScreenshots,
 } from '../services/screenshotService'
 import { exportToCsv } from '../services/exportService'
-const SCREENSHOT_CAPTURE_TIMEOUT_MS = 15_000
+import { createAbortError, toErrorMessage } from '../services/httpShared'
+import { OPERATION_TIMEOUT_MS } from '../config'
 
-// Global cancellation state management
+// ── Cancellation + pause state ──────────────────────────────────────────────
+
 let currentAbortController: AbortController | null = null
 const StoreCtor =
   (ElectronStore as unknown as { default?: typeof ElectronStore }).default ?? ElectronStore
@@ -27,12 +29,6 @@ const pauseStore = new StoreCtor<{ isPaused: boolean }>({
 })
 let isPaused = pauseStore.get('isPaused')
 const pauseWaiters = new Set<() => void>()
-
-function createAbortError(): Error {
-  const err = new Error('Operation aborted')
-  err.name = 'AbortError'
-  return err
-}
 
 function setPausedState(paused: boolean): boolean {
   isPaused = paused
@@ -76,13 +72,13 @@ async function waitForResume(signal: AbortSignal): Promise<void> {
   }
 }
 
-// Create a proper AbortController-based signal for operations
+/** Create a fresh AbortController-backed signal for a new operation. */
 function createAbortSignal(): AbortSignal {
   currentAbortController = new AbortController()
   return currentAbortController.signal
 }
 
-// Cancel the current operation
+/** Cancel the current operation (called from the CANCEL_CHECK handler). */
 function cancelCurrentOperation(): void {
   if (currentAbortController) {
     currentAbortController.abort()
@@ -90,77 +86,163 @@ function cancelCurrentOperation(): void {
   }
 }
 
-export function registerIpcHandlers(win: BrowserWindow): void {
-const sendStepUpdate = (step: StepUpdate, signal: AbortSignal): void => {
+// ── Screenshot step-update factory ──────────────────────────────────────────
+// The screenshot pipeline rebuilds the same StepUpdate shape many times with
+// only a few fields differing. Centralize it here to avoid field drift.
+
+function buildScreenshotStepUpdate(
+  result: LinkCheckResult,
+  step: LinkCheckStep,
+  overrides: Partial<StepUpdate> = {},
+): StepUpdate {
+  return {
+    url: result.url,
+    checkedAt: result.checkedAt,
+    foundOnPage: result.foundOnPage,
+    sn: result.sn,
+    step,
+    ...overrides,
+  }
+}
+
+// ── Operation orchestration ─────────────────────────────────────────────────
+
+interface OperationRunner {
+  (callbacks: {
+    signal: AbortSignal
+    waitForResume: () => Promise<void>
+    onProgress: (progress: import('../../shared/types').ProgressUpdate) => void
+    onStepUpdate: (step: StepUpdate) => void
+    onResult: (result: LinkCheckResult) => void
+  }): Promise<void>
+}
+
+/**
+ * Shared body for the CHECK_URLS and CRAWL_SITE handlers: sets up the abort
+ * signal, serial screenshot limiter, result dispatch with progressive
+ * screenshots, and cleanup. The two handlers differ only in their `runner`.
+ */
+async function runOperation(win: BrowserWindow, runner: OperationRunner): Promise<void> {
+  const signal = createAbortSignal()
+
+  // Close any existing browser before starting a new operation
+  await closeBrowser()
+  // Start every run with a clean screenshots folder — no stale files from
+  // previous runs. Safe because results (and their sn) are rebuilt per run.
+  clearAllScreenshots()
+
+  let snCounter = 0
+  const pendingScreenshotTasks = new Set<Promise<void>>()
+  const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
+  const waitForResumeCallback = () => waitForResume(signal)
+  const onAbort = () => {
+    void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    await runner({
+      signal,
+      waitForResume: waitForResumeCallback,
+      onProgress: (progress) => {
+        if (signal.aborted) return
+        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
+      },
+      onStepUpdate: (step) => sendStepUpdate(win, step, signal),
+      onResult: (result: LinkCheckResult) => {
+        const nextSn = ++snCounter
+        if (result.sn == null) result.sn = nextSn
+        const task = screenshotLimiter
+          .schedule(() => emitResultWithProgressiveScreenshot(win, result, signal, nextSn, waitForResumeCallback))
+          .catch((err) => {
+            if (!signal.aborted) {
+              console.error('[handlers] screenshot flow error:', err)
+              finalizeScreenshotAsFailed(
+                win,
+                result,
+                signal,
+                `Unexpected screenshot flow failure: ${toErrorMessage(err)}`,
+              )
+            }
+          })
+          .finally(() => {
+            pendingScreenshotTasks.delete(task)
+          })
+        pendingScreenshotTasks.add(task)
+      },
+    })
+    if (!signal.aborted) {
+      await Promise.allSettled([...pendingScreenshotTasks])
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    await closeBrowser()
+    await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
+  }
+}
+
+function sendStepUpdate(win: BrowserWindow, step: StepUpdate, signal: AbortSignal): void {
   if (signal.aborted) return
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_STEP_UPDATE, step)
 }
 
-const getErrorMessage = (err: unknown): string =>
-  err instanceof Error ? err.message : String(err)
-
-const finalizeScreenshotAsFailed = (
+function finalizeScreenshotAsFailed(
+  win: BrowserWindow,
   result: LinkCheckResult,
   signal: AbortSignal,
   errorMessage: string,
-): void => {
+): void {
   if (signal.aborted) return
 
   result.screenshotCaptureError = errorMessage
   sendStepUpdate(
-    {
-      url: result.url,
-      checkedAt: result.checkedAt,
-      foundOnPage: result.foundOnPage,
-      sn: result.sn,
-      step: LinkCheckStep.SCREENSHOT_COMPLETE,
+    win,
+    buildScreenshotStepUpdate(result, LinkCheckStep.SCREENSHOT_COMPLETE, {
       screenshotCaptureError: result.screenshotCaptureError,
-    },
-    signal
+    }),
+    signal,
   )
 
   result.currentStep = LinkCheckStep.COMPLETE
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
 }
 
-const emitResultWithProgressiveScreenshot = async (
+/**
+ * Sends the initial result, then (for broken/warning links) attempts to capture
+ * a progressive screenshot across candidate pages. Emits SCREENSHOT_START /
+ * SCREENSHOT_COMPLETE steps and a final CHECK_RESULT with everything merged.
+ */
+async function emitResultWithProgressiveScreenshot(
+  win: BrowserWindow,
   result: LinkCheckResult,
   signal: AbortSignal,
   nextSn: number,
   waitForResumeCallback: () => Promise<void>,
-): Promise<void> => {
+): Promise<void> {
   await waitForResumeCallback()
   if (signal.aborted) return
 
   if (result.sn == null) result.sn = nextSn
-  result.currentStep =
-    isBroken(result.errorCategory) || isWarning(result.errorCategory)
-      ? LinkCheckStep.HTTP_COMPLETE
-      : LinkCheckStep.COMPLETE
+  const needsScreenshot = isBroken(result.errorCategory) || isWarning(result.errorCategory)
+  result.currentStep = needsScreenshot ? LinkCheckStep.HTTP_COMPLETE : LinkCheckStep.COMPLETE
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
 
-  if (!isBroken(result.errorCategory) && !isWarning(result.errorCategory)) {
-    return
-  }
+  if (!needsScreenshot) return
 
   sendStepUpdate(
-    {
-      url: result.url,
-      checkedAt: result.checkedAt,
-      foundOnPage: result.foundOnPage,
-      sn: result.sn,
-      step: LinkCheckStep.SCREENSHOT_START,
+    win,
+    buildScreenshotStepUpdate(result, LinkCheckStep.SCREENSHOT_START, {
       status: result.status ?? undefined,
       statusText: result.statusText,
       responseTime: result.responseTime ?? undefined,
       errorCategory: result.errorCategory,
       errorDetails: result.errorDetails,
-    },
-    signal
+    }),
+    signal,
   )
 
-  const candidates = [result.foundOnPage, result.url].filter((v, i, arr): v is string =>
-    typeof v === 'string' && arr.indexOf(v) === i
+  const candidates = [result.foundOnPage, result.url].filter(
+    (v, i, arr): v is string => typeof v === 'string' && arr.indexOf(v) === i,
   )
   let lastScreenshotError: string | undefined
 
@@ -174,14 +256,19 @@ const emitResultWithProgressiveScreenshot = async (
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => {
           attemptController.abort()
-          const timeoutError = new Error(`Timed out after ${SCREENSHOT_CAPTURE_TIMEOUT_MS}ms`)
+          const timeoutError = new Error(`Timed out after ${OPERATION_TIMEOUT_MS}ms`)
           timeoutError.name = 'TimeoutError'
           reject(timeoutError)
-        }, SCREENSHOT_CAPTURE_TIMEOUT_MS)
+        }, OPERATION_TIMEOUT_MS)
       })
 
       const capture = await Promise.race([
-        captureScreenshot(pageToShot, String(result.sn), result.url, attemptSignal),
+        captureScreenshot({
+          pageUrl: pageToShot,
+          filename: String(result.sn),
+          brokenLinkUrl: result.url,
+          signal: attemptSignal,
+        }),
         timeoutPromise,
       ])
       if (signal.aborted) return
@@ -189,26 +276,20 @@ const emitResultWithProgressiveScreenshot = async (
       if (capture.annotationError) result.screenshotAnnotationError = capture.annotationError
       if (capture.targetElementHtml) result.targetElementHtml = capture.targetElementHtml
       sendStepUpdate(
-        {
-          url: result.url,
-          checkedAt: result.checkedAt,
-          foundOnPage: result.foundOnPage,
-          sn: result.sn,
-          step: LinkCheckStep.SCREENSHOT_COMPLETE,
+        win,
+        buildScreenshotStepUpdate(result, LinkCheckStep.SCREENSHOT_COMPLETE, {
           screenshotPath: result.screenshotPath,
           screenshotAnnotationError: result.screenshotAnnotationError,
           screenshotCaptureError: result.screenshotCaptureError,
           targetElementHtml: result.targetElementHtml,
-        },
-        signal
+        }),
+        signal,
       )
       break
     } catch (err) {
       if (signal.aborted) return
       const message =
-        err instanceof Error && err.name === 'TimeoutError'
-          ? err.message
-          : getErrorMessage(err)
+        err instanceof Error && err.name === 'TimeoutError' ? err.message : toErrorMessage(err)
       lastScreenshotError = `Failed on ${pageToShot}: ${message}`
       console.warn('[handlers] screenshot attempt failed:', { url: result.url, pageToShot, err })
     } finally {
@@ -220,15 +301,11 @@ const emitResultWithProgressiveScreenshot = async (
     result.screenshotCaptureError =
       lastScreenshotError ?? 'Screenshot capture failed for all attempted pages.'
     sendStepUpdate(
-      {
-        url: result.url,
-        checkedAt: result.checkedAt,
-        foundOnPage: result.foundOnPage,
-        sn: result.sn,
-        step: LinkCheckStep.SCREENSHOT_COMPLETE,
+      win,
+      buildScreenshotStepUpdate(result, LinkCheckStep.SCREENSHOT_COMPLETE, {
         screenshotCaptureError: result.screenshotCaptureError,
-      },
-      signal
+      }),
+      signal,
     )
   }
 
@@ -237,156 +314,50 @@ const emitResultWithProgressiveScreenshot = async (
   if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_RESULT, result)
 }
 
-// ── CHECK_URLS ─────────────────────────────────────────────────────────────
-ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
-  // Create a new abort signal for this operation
-  const signal = createAbortSignal()
-  
-  // Close any existing browser before starting new operation
-  await closeBrowser()
-  
-  let snCounter = 0
-  const pendingScreenshotTasks = new Set<Promise<void>>()
-  const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
-  const waitForResumeCallback = () => waitForResume(signal)
-  const onAbort = () => {
-    void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-  }
-  signal.addEventListener('abort', onAbort, { once: true })
+// ── IPC handler registration ────────────────────────────────────────────────
 
-  try {
-    await checkLinks(urls, {
-      signal,
-      waitForResume: waitForResumeCallback,
-      onProgress: (progress) => {
-        if (signal.aborted) return
-        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
-      },
-      onStepUpdate: (step) => {
-        sendStepUpdate(step, signal)
-      },
-      onResult: (result: LinkCheckResult) => {
-        const nextSn = ++snCounter
-        if (result.sn == null) result.sn = nextSn
-        const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, nextSn, waitForResumeCallback)
-        )
-          .catch((err) => {
-            if (!signal.aborted) {
-              console.error('[handlers] screenshot flow error:', err)
-              finalizeScreenshotAsFailed(
-                result,
-                signal,
-                `Unexpected screenshot flow failure: ${getErrorMessage(err)}`
-              )
-            }
-          })
-          .finally(() => {
-            pendingScreenshotTasks.delete(task)
-          })
-        pendingScreenshotTasks.add(task)
-      },
-    })
-    if (!signal.aborted) {
-      await Promise.allSettled([...pendingScreenshotTasks])
+export function registerIpcHandlers(win: BrowserWindow): void {
+  // ── CHECK_URLS ─────────────────────────────────────────────────────────────
+  ipcMain.handle(IpcChannels.CHECK_URLS, async (_event, urls: string[]) => {
+    try {
+      await runOperation(win, async (cb) => {
+        await checkLinks(urls, {
+          signal: cb.signal,
+          waitForResume: cb.waitForResume,
+          onProgress: cb.onProgress,
+          onStepUpdate: cb.onStepUpdate,
+          onResult: cb.onResult,
+        })
+      })
+    } catch (err) {
+      if (!cbAborted(err)) console.error('[handlers] checkLinks error:', err)
     }
-  } catch (err) {
-    if (!signal.aborted) {
-      console.error('[handlers] checkLinks error:', err)
-    }
-  } finally {
-    signal.removeEventListener('abort', onAbort)
-    await closeBrowser()
-    if (signal.aborted) {
-      void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    } else {
-      await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    }
-    if (signal.aborted && !win.isDestroyed()) {
-      win.webContents.send(IpcChannels.CHECK_CANCELLED)
-    }
-  }
-})
+  })
 
-// ── CRAWL_SITE ─────────────────────────────────────────────────────────────
-ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
-  // Create a new abort signal for this operation
-  const signal = createAbortSignal()
-  
-  // Close any existing browser before starting new operation
-  await closeBrowser()
-  
-  let snCounter = 0
-  const pendingScreenshotTasks = new Set<Promise<void>>()
-  const screenshotLimiter = new Bottleneck({ maxConcurrent: 1 })
-  const waitForResumeCallback = () => waitForResume(signal)
-  const onAbort = () => {
-    void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-  }
-  signal.addEventListener('abort', onAbort, { once: true })
+  // ── CRAWL_SITE ─────────────────────────────────────────────────────────────
+  ipcMain.handle(IpcChannels.CRAWL_SITE, async (_event, startUrl: string) => {
+    try {
+      await runOperation(win, async (cb) => {
+        await crawlSite(startUrl, {
+          signal: cb.signal,
+          waitForResume: cb.waitForResume,
+          onProgress: cb.onProgress,
+          onStepUpdate: cb.onStepUpdate,
+          onResult: cb.onResult,
+        })
+      })
+    } catch (err) {
+      if (!cbAborted(err)) console.error('[handlers] crawlSite error:', err)
+    }
+  })
 
-  try {
-    await crawlSite(startUrl, {
-      signal,
-      waitForResume: waitForResumeCallback,
-      onProgress: (progress) => {
-        if (signal.aborted) return
-        if (!win.isDestroyed()) win.webContents.send(IpcChannels.CHECK_PROGRESS, progress)
-      },
-      onStepUpdate: (step) => {
-        sendStepUpdate(step, signal)
-      },
-      onResult: (result: LinkCheckResult) => {
-        const nextSn = ++snCounter
-        if (result.sn == null) result.sn = nextSn
-        const task = screenshotLimiter.schedule(() =>
-          emitResultWithProgressiveScreenshot(result, signal, nextSn, waitForResumeCallback)
-        )
-          .catch((err) => {
-            if (!signal.aborted) {
-              console.error('[handlers] screenshot flow error:', err)
-              finalizeScreenshotAsFailed(
-                result,
-                signal,
-                `Unexpected screenshot flow failure: ${getErrorMessage(err)}`
-              )
-            }
-          })
-          .finally(() => {
-            pendingScreenshotTasks.delete(task)
-          })
-        pendingScreenshotTasks.add(task)
-      },
-    })
-    if (!signal.aborted) {
-      await Promise.allSettled([...pendingScreenshotTasks])
-    }
-  } catch (err) {
-    if (!signal.aborted) {
-      console.error('[handlers] crawlSite error:', err)
-    }
-  } finally {
-    signal.removeEventListener('abort', onAbort)
-    await closeBrowser()
-    if (signal.aborted) {
-      void screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    } else {
-      await screenshotLimiter.stop({ dropWaitingJobs: true, dropErrorMessage: 'Operation cancelled' })
-    }
-    if (signal.aborted && !win.isDestroyed()) {
-      win.webContents.send(IpcChannels.CHECK_CANCELLED)
-    }
-  }
-})
+  // ── CANCEL_CHECK ───────────────────────────────────────────────────────────
+  ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
+    cancelCurrentOperation()
+    closeBrowser()
+  })
 
-// ── CANCEL_CHECK ───────────────────────────────────────────────────────────
-ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
-  // Use the new cancellation system
-  cancelCurrentOperation()
-  closeBrowser()
-})
-
-  // ── PAUSE/RESUME ──────────────────────────────────────────────────────────
+  // ── PAUSE/RESUME ───────────────────────────────────────────────────────────
   ipcMain.handle(IpcChannels.SET_PAUSED, (_event, paused: boolean) => {
     return setPausedState(Boolean(paused))
   })
@@ -421,7 +392,7 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
         win.webContents.send(IpcChannels.EXPORT_STATUS, 'error', (err as Error).message)
         throw err
       }
-    }
+    },
   )
 
   // ── RELOAD_WINDOW (for ErrorBoundary) ──────────────────────────────────────
@@ -449,4 +420,9 @@ ipcMain.on(IpcChannels.CANCEL_CHECK, () => {
   ipcMain.handle(IpcChannels.CLEAR_SCREENSHOTS, () => {
     clearAllScreenshots()
   })
+}
+
+/** True if `err` is an AbortError — used to suppress noise from cancellation. */
+function cbAborted(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError'
 }

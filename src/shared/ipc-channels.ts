@@ -24,13 +24,7 @@ export const IpcChannels = {
   // Main → Renderer: step-by-step updates during link checking
   CHECK_STEP_UPDATE: 'check-step-update',
 
-  // Main → Renderer: cancellation is complete
-  CHECK_CANCELLED: 'check-cancelled',
-
-  // Renderer → Main: open native file dialog to pick a CSV
-  OPEN_FILE_DIALOG: 'open-file-dialog',
-
-  // Renderer → Main: export results to XLSX at the given path
+  // Renderer → Main: export results to CSV at the given path
   EXPORT_RESULTS: 'export-results',
 
   // Main → Renderer: export status update
@@ -54,5 +48,3 @@ export const IpcChannels = {
   // Renderer → Main: clear all screenshots
   CLEAR_SCREENSHOTS: 'clear-screenshots',
 } as const
-
-export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

@@ -3,7 +3,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: #111827;
+  background: var(--color-bg-input);
 }
 
 .empty {
@@ -11,7 +11,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #6b7280;
+  color: var(--color-text-dim);
   font-size: 0.9rem;
 }
 
@@ -21,23 +21,23 @@
   gap: 10px;
   flex-wrap: wrap;
   padding: 8px 12px;
-  background: #1e1e2e;
-  border-bottom: 1px solid #2e2e45;
+  background: var(--color-bg-panel);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .searchInput {
   flex: 1;
-  background: #111827;
-  border: 1px solid #374151;
-  border-radius: 5px;
-  color: #e5e7eb;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-mid);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
   font-size: 0.82rem;
   padding: 5px 10px;
 }
 
 .searchInput:focus {
   outline: none;
-  border-color: #3b82f6;
+  border-color: var(--color-accent);
 }
 
 .filterButtons {
@@ -53,18 +53,18 @@
 
 .tableActionBtn {
   padding: 4px 10px;
-  background: #111827;
-  color: #9ca3af;
-  border: 1px solid #374151;
-  border-radius: 4px;
+  background: var(--color-bg-input);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border-mid);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 0.78rem;
   white-space: nowrap;
 }
 
 .tableActionBtn:hover:not(:disabled) {
-  background: #1f2937;
-  color: #c9d1e0;
+  background: var(--color-bg-inset);
+  color: var(--color-text-strong);
 }
 
 .tableActionBtn:disabled {
@@ -74,38 +74,44 @@
 
 .filterBtn {
   padding: 4px 10px;
-  background: #374151;
-  color: #9ca3af;
-  border: 1px solid #4b5563;
-  border-radius: 4px;
+  background: var(--color-border-mid);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 0.78rem;
   white-space: nowrap;
 }
 
 .filterBtn:hover {
-  background: #4b5563;
+  background: var(--color-border-strong);
 }
 
 .filterBtnActive {
-  background: #3b82f6;
+  background: var(--color-accent);
   color: white;
-  border-color: #3b82f6;
+  border-color: var(--color-accent);
 }
 
 .header {
   display: flex;
-  background: #1e1e2e;
-  border-bottom: 1px solid #2e2e45;
+  background: var(--color-bg-panel);
+  border-bottom: 1px solid var(--color-border);
   padding: 0 12px;
   flex-shrink: 0;
+  /* Sticky so it stays visible while scrolling the table body, and pinned
+     to the top inside the scroll container. z-index keeps it above rows. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .headerCell {
+  position: relative;
   padding: 8px 6px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #6b7280;
+  color: var(--color-text-dim);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   cursor: pointer;
@@ -114,7 +120,7 @@
 }
 
 .headerCell:hover {
-  color: #9ca3af;
+  color: var(--color-text-muted);
 }
 
 .sortInactive {
@@ -124,7 +130,7 @@
 }
 
 .sortActive {
-  color: #3b82f6;
+  color: var(--color-accent);
   font-size: 0.65rem;
   margin-left: 3px;
 }
@@ -132,36 +138,38 @@
 .scrollContainer {
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  /* Allow horizontal scrolling when the sum of column widths exceeds the
+     viewport. The sticky header scrolls along with the body horizontally. */
+  overflow-x: auto;
 }
 
 .row {
   display: flex;
   align-items: center;
   padding: 0 12px;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--color-bg-inset);
   transition: background 0.1s;
 }
 
 .row:hover {
-  background: #1f2937 !important;
+  background: var(--color-bg-inset);
 }
 
-.rowBroken   { background: rgba(239, 68, 68, 0.06); }
-.rowWarning  { background: rgba(251, 191, 36, 0.06); }
+.rowBroken   { background: var(--color-broken-soft); }
+.rowWarning  { background: var(--color-warning-soft); }
 .rowOk       { background: transparent; }
 
 .groupRow {
-  background: rgba(148, 163, 184, 0.04);
-  border-bottom-color: #223044;
+  background: var(--color-inset-soft);
+  border-bottom-color: var(--color-border);
 }
 
 .groupRow:hover {
-  background: rgba(148, 163, 184, 0.11) !important;
+  background: var(--color-inset-strong);
 }
 
 .childRow {
-  border-bottom-color: #1a2434;
+  border-bottom-color: var(--color-border-subtle);
 }
 
 .cell {
@@ -172,21 +180,60 @@
   white-space: nowrap;
 }
 
-.cellCheckbox   { width: 36px; flex-shrink: 0; text-align: center; }
-.cellSn         { width: 48px; flex-shrink: 0; color: #6b7280; text-align: right; }
-.cellUrl        { flex: 1; color: #c9d1e0; min-width: 0; }
-.cellFoundOn    { width: 200px; flex-shrink: 0; color: #6b7280; font-size: 0.78rem; }
-.cellStatus     { width: 120px; flex-shrink: 0; }
+.cellCheckbox   { text-align: center; }
+.cellSn         { color: var(--color-text-dim); text-align: right; }
+.cellCount      { color: var(--color-text-dim); text-align: right; }
+.cellUrl        { color: var(--color-text-strong); }
+.cellFoundOn    { color: var(--color-text-dim); font-size: 0.78rem; }
+.cellStatus     { }
 .statusContainer { display: flex; flex-direction: column; }
-.cellTime       { width: 80px; flex-shrink: 0; color: #6b7280; text-align: right; }
-.cellScreenshot { width: 90px; flex-shrink: 0; text-align: center; }
-.cellTimestamp  { width: 110px; flex-shrink: 0; color: #6b7280; text-align: right; font-family: monospace; }
+.cellTime       { color: var(--color-text-dim); text-align: right; }
+.cellScreenshot { text-align: center; }
+.cellTimestamp  { color: var(--color-text-dim); text-align: right; font-family: var(--font-mono); }
 
-.badgeBroken  { color: #f87171; font-size: 0.8rem; }
-.badgeWarning { color: #fbbf24; font-size: 0.8rem; }
-.badgeRedirect{ color: #60a5fa; font-size: 0.8rem; }
-.badgeOk      { color: #34d399; font-size: 0.8rem; }
-.badgePending { color: #9ca3af; font-size: 0.8rem; }
+/* Column resize grip rendered at the right edge of each header cell. */
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  /* Invisible until hover/focus so the header looks clean by default. */
+  background: transparent;
+  /* Slightly wider invisible hit area, centered on the 6px grip. */
+  transform: translateX(50%);
+  z-index: 1;
+}
+
+.resizeHandle::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--color-border-mid);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.headerCell:hover .resizeHandle::before,
+.resizeHandleActive::before {
+  opacity: 1;
+}
+
+.resizeHandle:hover::before,
+.resizeHandleActive::before {
+  background: var(--color-accent);
+}
+
+.badgeBroken  { color: var(--color-broken); font-size: 0.8rem; }
+.badgeWarning { color: var(--color-warning); font-size: 0.8rem; }
+.badgeRedirect{ color: var(--color-accent-soft); font-size: 0.8rem; }
+.badgeOk      { color: var(--color-ok); font-size: 0.8rem; }
+.badgePending { color: var(--color-text-muted); font-size: 0.8rem; }
 
 .groupPageCell {
   display: flex;
@@ -207,10 +254,10 @@
 .expandBtn {
   width: 18px;
   height: 18px;
-  border: 1px solid #374151;
-  border-radius: 4px;
-  background: #111827;
-  color: #9ca3af;
+  border: 1px solid var(--color-border-mid);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-input);
+  color: var(--color-text-muted);
   font-size: 0.65rem;
   line-height: 1;
   padding: 0;
@@ -219,23 +266,19 @@
 }
 
 .expandBtn:hover {
-  color: #d1d5db;
-  border-color: #4b5563;
-  background: #1f2937;
+  color: var(--color-text-bright);
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-inset);
 }
 
 .groupLabel {
-  color: #d1d5db;
+  color: var(--color-text-bright);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
-}
-
-.groupSummary {
-  color: #9ca3af;
 }
 
 .groupStatusSummary {
@@ -245,20 +288,20 @@
 }
 
 .groupStatOk {
-  color: #34d399;
+  color: var(--color-ok);
 }
 
 .groupStatWarning {
-  color: #fbbf24;
+  color: var(--color-warning);
 }
 
 .groupStatBroken {
-  color: #f87171;
+  color: var(--color-broken);
 }
 
 .childFoundOn {
   padding-left: 12px;
-  color: #6b7280;
+  color: var(--color-text-dim);
 }
 
 .childLinkCell {
@@ -266,25 +309,25 @@
 }
 
 .screenshotBtn {
-  background: #1f2937;
-  border: 1px solid #374151;
-  color: #d1d5db;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-mid);
+  color: var(--color-text-bright);
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   transition: background 0.1s, border-color 0.1s;
 }
 
 .screenshotBtn:hover {
-  background: #374151;
-  border-color: #4b5563;
+  background: var(--color-border-mid);
+  border-color: var(--color-border-strong);
 }
 
 .screenshotFailed {
-  color: #f87171;
+  color: var(--color-broken);
 }
 
 .footer {
@@ -292,14 +335,14 @@
   justify-content: space-between;
   align-items: center;
   padding: 6px 12px;
-  background: #1e1e2e;
-  border-top: 1px solid #2e2e45;
+  background: var(--color-bg-panel);
+  border-top: 1px solid var(--color-border);
   font-size: 0.78rem;
-  color: #6b7280;
+  color: var(--color-text-dim);
 }
 
-.brokenStat  { color: #f87171; margin-right: 10px; }
-.warningStat { color: #fbbf24; margin-right: 10px; }
+.brokenStat  { color: var(--color-broken); margin-right: 10px; }
+.warningStat { color: var(--color-warning); margin-right: 10px; }
 
 .footerRight {
   display: flex;
@@ -310,7 +353,7 @@
 .linkBtn {
   background: none;
   border: none;
-  color: #60a5fa;
+  color: var(--color-accent-soft);
   cursor: pointer;
   font-size: inherit;
   padding: 0;
@@ -329,17 +372,17 @@
 }
 
 .tableCopyBtn {
-  color: #6b7280;
+  color: var(--color-text-dim);
 }
 
 .tableCopyBtn:hover {
-  color: #d1d5db;
+  color: var(--color-text-bright);
 }
 
 .folderBtn {
   background: none;
   border: none;
-  color: #6b7280;
+  color: var(--color-text-dim);
   cursor: pointer;
   font-size: 0.78rem;
   padding: 0;
@@ -347,52 +390,29 @@
 }
 
 .folderBtn:hover {
-  color: #9ca3af;
+  color: var(--color-text-muted);
 }
 
-/* Checkbox styles */
-.checkboxInput {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: #3b82f6;
-  transform: translateY(1px);
+/* Selected/checked row highlighting.
+   These use compound selectors (.row.<state>) so they have higher specificity
+   than .row:hover without needing !important — the row must keep its selected
+   tint when hovered. */
+.row.rowChecked {
+  background: var(--color-selected);
 }
 
-/* Indeterminate state styling for header checkbox */
-.checkboxInput:indeterminate {
-  background-color: #3b82f6;
-  border-color: #3b82f6;
+.groupRow.groupRowPartial {
+  background: var(--color-selected-soft);
 }
 
-.checkboxInput:indeterminate::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 10px;
-  height: 2px;
-  background-color: white;
-  transform: translate(-50%, -50%);
-  border-radius: 1px;
+.groupRow.groupRowChecked {
+  background: var(--color-selected);
 }
 
-.rowChecked {
-  background: rgba(59, 130, 246, 0.24) !important;
+.row.rowBroken.rowChecked {
+  background: var(--color-selected-strong);
 }
 
-.groupRowPartial {
-  background: rgba(59, 130, 246, 0.14) !important;
-}
-
-.groupRowChecked {
-  background: rgba(59, 130, 246, 0.24) !important;
-}
-
-.rowBroken.rowChecked {
-  background: rgba(59, 130, 246, 0.28) !important;
-}
-
-.rowWarning.rowChecked {
-  background: rgba(59, 130, 246, 0.26) !important;
+.row.rowWarning.rowChecked {
+  background: var(--color-selected-strong);
 }

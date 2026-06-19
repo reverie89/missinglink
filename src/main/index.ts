@@ -1,7 +1,10 @@
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { join } from 'path'
 import { registerIpcHandlers } from './ipc/handlers'
-import { clearAllScreenshots } from './services/screenshotService'
+import { WINDOW_BG_COLOR, WINDOW_MIN } from './config'
+
+/** Default size of the main application window. */
+const MAIN_WINDOW_DEFAULT = { width: 1200, height: 800 } as const
 
 // Prevent multiple instances
 if (!app.requestSingleInstanceLock()) {
@@ -10,13 +13,16 @@ if (!app.requestSingleInstanceLock()) {
 
 nativeTheme.themeSource = 'dark'
 
+// Stop media (e.g. embedded videos) from autoplaying in any window.
+app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required')
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
-    backgroundColor: '#111827',
+    width: MAIN_WINDOW_DEFAULT.width,
+    height: MAIN_WINDOW_DEFAULT.height,
+    minWidth: WINDOW_MIN.width,
+    minHeight: WINDOW_MIN.height,
+    backgroundColor: WINDOW_BG_COLOR,
     titleBarStyle: 'hiddenInset',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -41,8 +47,12 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+// Backstop: mute every browser window so any media that does play is silent.
+app.on('browser-window-created', (_event, win) => {
+  win.webContents.setAudioMuted(true)
+})
+
 app.whenReady().then(() => {
-  clearAllScreenshots()
   createWindow()
 
   app.on('activate', () => {

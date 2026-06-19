@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { GoCopy, GoCheck } from 'react-icons/go'
+import { copyText } from '../utils/clipboard'
 import styles from './CopyActionButton.module.css'
 
 type CopyStatus = 'idle' | 'copied' | 'failed'
+
+/** How long the "Copied!" feedback stays visible before resetting to idle. */
+const COPY_RESET_MS = 1500
 
 interface CopyActionButtonProps {
   value: string
@@ -32,34 +36,6 @@ function CopiedIcon({ testId }: { testId: string }) {
       data-testid={testId}
     />
   )
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Fallback below.
-    }
-  }
-
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.setAttribute('readonly', '')
-    textarea.style.position = 'fixed'
-    textarea.style.opacity = '0'
-    textarea.style.pointerEvents = 'none'
-    document.body.appendChild(textarea)
-    textarea.focus()
-    textarea.select()
-    const copied = document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return copied
-  } catch {
-    return false
-  }
 }
 
 export function CopyActionButton({
@@ -98,7 +74,7 @@ export function CopyActionButton({
     copyResetTimer.current = setTimeout(() => {
       setCopyStatus('idle')
       copyResetTimer.current = null
-    }, 1500)
+    }, COPY_RESET_MS)
   }
 
   async function handleCopyClick(e: MouseEvent<HTMLButtonElement>) {

@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorCategory, type LinkCheckResult } from '../../../shared/types'
 import { useAppStore } from '../store/useAppStore'
-import { ScreenshotModal } from './ScreenshotModal'
-import styles from './ScreenshotModal.module.css'
+import { getResultKey } from '../utils/results'
+import { DetailsModal } from './DetailsModal'
+import styles from './DetailsModal.module.css'
 
 const LONG_URL =
   'https://example.com/really/long/path/that/keeps/going/and/going/and/going/for/testing/screenshot/modal/url/rendering?with=query&and=more&parameters=to-force-overflow'
@@ -25,11 +26,14 @@ const BASE_RESULT: LinkCheckResult = {
 }
 
 function setSelectedResult(url: string = LONG_URL): void {
+  // The modal derives its row from the live results array via selectedResultKey,
+  // so the result must be present in crawlResults (the active mode's array) and
+  // the key set to match.
+  const result: LinkCheckResult = { ...BASE_RESULT, url }
   useAppStore.setState({
-    selectedResult: {
-      ...BASE_RESULT,
-      url,
-    },
+    mode: 'crawl',
+    crawlResults: [result],
+    selectedResultKey: getResultKey(result),
   })
 }
 
@@ -43,13 +47,16 @@ function setClipboardWriteText(mock: ReturnType<typeof vi.fn>): void {
 }
 
 function setExecCommand(mock: ReturnType<typeof vi.fn>): void {
+  // `execCommand` is deprecated and absent from the TS DOM lib, so cast to assign the mock.
   ;(document as any).execCommand = mock
 }
 
-describe('ScreenshotModal', () => {
+describe('DetailsModal', () => {
   beforeEach(() => {
     vi.useRealTimers()
-    useAppStore.setState({ selectedResult: null })
+    useAppStore.setState({ selectedResultKey: null, crawlResults: [] })
+    // Partial mock — only the IPC surface this component touches. Cast because
+    // the global `window.electronAPI` type requires the full ElectronAPI shape.
     ;(window as any).electronAPI = {
       getScreenshot: vi.fn().mockImplementation(() => new Promise<string>(() => {})),
     }
@@ -57,13 +64,13 @@ describe('ScreenshotModal', () => {
 
   afterEach(() => {
     cleanup()
-    useAppStore.setState({ selectedResult: null })
+    useAppStore.setState({ selectedResultKey: null, crawlResults: [] })
     vi.clearAllMocks()
   })
 
   it('renders URL in a dedicated scrollable header container and icon-only copy control', () => {
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const urlEl = screen.getByTitle(LONG_URL)
     expect(urlEl.className).toContain(styles.url)
@@ -78,7 +85,7 @@ describe('ScreenshotModal', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWriteText(writeText)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)
@@ -103,7 +110,7 @@ describe('ScreenshotModal', () => {
     setClipboardWriteText(writeText)
     setExecCommand(execCommand)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)
@@ -122,7 +129,7 @@ describe('ScreenshotModal', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWriteText(writeText)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const foundOnCopyBtn = screen.getByRole('button', { name: 'Copy Found On' })
     fireEvent.click(foundOnCopyBtn)
@@ -142,7 +149,7 @@ describe('ScreenshotModal', () => {
     setClipboardWriteText(writeText)
     setExecCommand(execCommand)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)

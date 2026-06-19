@@ -1,43 +1,48 @@
 import React, { useState, useEffect } from 'react'
+import type { FormEvent } from 'react'
 import { useAppStore, type AppMode } from '../store/useAppStore'
 import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
 import { processUrls, validateUrl } from '../../../shared/urlValidator'
+import { toErrorMessage } from '../utils/errors'
+import { stageProgressPct } from '../utils/progress'
+import { selectLinkStageCounts } from '../selectors/results'
+import { OperationControls } from './OperationControls'
 import styles from './TopBar.module.css'
 
 export function TopBar() {
-  const { 
-    urls, 
-    addUrls, 
-    removeUrl, 
-    clearAll, 
-    isProcessing, 
-    isCheckingUrls, 
-    isCrawlingWebsite, 
-    progress, 
-    urlCheckProgress, 
-    crawlProgress, 
-    mode, 
-    setMode, 
-    crawlDomain, 
-    setCrawlDomain, 
-    urlCheckResults, 
-    crawlResults,
-    selectedResult,
-  } = useAppStore()
+  // Per-field selectors — avoids subscribing the whole component to every store change.
+  const urls = useAppStore((s) => s.urls)
+  const addUrls = useAppStore((s) => s.addUrls)
+  const removeUrl = useAppStore((s) => s.removeUrl)
+  const clearAll = useAppStore((s) => s.clearAll)
+  const isProcessing = useAppStore((s) => s.isProcessing)
+  const progress = useAppStore((s) => s.progress)
+  const mode = useAppStore((s) => s.mode)
+  const setMode = useAppStore((s) => s.setMode)
+  const crawlDomain = useAppStore((s) => s.crawlDomain)
+  const setCrawlDomain = useAppStore((s) => s.setCrawlDomain)
+  const crawlResults = useAppStore((s) => s.crawlResults)
+  const selectedResultKey = useAppStore((s) => s.selectedResultKey)
+  // Per-stage counts derived from the result array — single source of truth shared
+  // with the table, so the progress text can never drift out of sync with the rows.
+  // Restricted to links (crawled pages are shown in the separate "pages crawled"
+  // segment), so `checking N/total` counts links only.
+  const stages = useAppStore(selectLinkStageCounts)
+
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
   const [checkStartError, setCheckStartError] = useState<string | null>(null)
   const [crawlStartError, setCrawlStartError] = useState<string | null>(null)
-  const isScreenshotModalOpen = Boolean(selectedResult?.screenshotPath)
+  const isDetailsModalOpen = selectedResultKey !== null
 
   // Handle Escape key to abort crawling
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (event.defaultPrevented) return
-      if (!isProcessing || isCancelling || isScreenshotModalOpen) return
+      if (!isProcessing || isCancelling || isDetailsModalOpen) return
       event.preventDefault()
       cancelCheck()
     }
@@ -46,19 +51,13 @@ export function TopBar() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isProcessing, isCancelling, isScreenshotModalOpen, cancelCheck])
-
-  function getErrorMessage(error: unknown, fallback: string): string {
-    if (error instanceof Error && error.message.trim()) return error.message
-    const message = String(error ?? '').trim()
-    return message || fallback
-  }
+  }, [isProcessing, isCancelling, isDetailsModalOpen, cancelCheck])
 
   function getPendingUrlLines(): string[] {
     return urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
   }
 
-  function handleUrlInputSubmit(e: any) {
+  function handleUrlInputSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const lines = getPendingUrlLines()
     const { valid } = processUrls(lines)
@@ -76,7 +75,7 @@ export function TopBar() {
     setCrawlStartError(null)
   }
 
-  function handleStartCrawl(e: any) {
+  function handleStartCrawl(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const raw = crawlDomain.trim()
     if (!raw) return
@@ -89,7 +88,7 @@ export function TopBar() {
     setCrawlDomain(result.url)
     setCrawlStartError(null)
     void startCrawl(result.url).catch((error) => {
-      setCrawlStartError(getErrorMessage(error, 'Failed to start website crawl.'))
+      setCrawlStartError(toErrorMessage(error, 'Failed to start website crawl.'))
     })
   }
 
@@ -114,7 +113,7 @@ export function TopBar() {
 
     setCheckStartError(null)
     void startCheck(urlsToCheck).catch((error) => {
-      setCheckStartError(getErrorMessage(error, 'Failed to start URL check.'))
+      setCheckStartError(toErrorMessage(error, 'Failed to start URL check.'))
     })
   }
 
@@ -128,20 +127,11 @@ export function TopBar() {
 
   const isCrawl = mode === 'crawl'
 
-  // Calculate progress for both operations
-  const urlCheckPct = urlCheckProgress
-    ? Math.round((urlCheckProgress.checked / Math.max(urlCheckProgress.total, 1)) * 100)
-    : 0
-
-  const crawlPct = crawlProgress
-    ? Math.round((crawlProgress.checked / Math.max(crawlProgress.total, 1)) * 100)
-    : 0
-
-  // Use appropriate progress based on current mode
-  const currentProgress = isCrawl ? crawlProgress : urlCheckProgress
-  const pct = currentProgress
-    ? Math.round((currentProgress.checked / Math.max(currentProgress.total, 1)) * 100)
-    : 0
+  // Progress-bar fill = completed rows / discovered links. Both come from the
+  // shared result array (stages) + the main-process `total`, so it can't
+  // disagree with the per-stage counters shown next to it.
+  const discovered = progress?.total ?? stages.total
+  const pct = stageProgressPct(stages.completed, discovered)
 
   return (
     <div className={styles.topBar}>
@@ -165,7 +155,7 @@ export function TopBar() {
         </div>
         <div className={styles.actions}>
           <button
-            className={styles.exportBtn}
+            className={`btn btn--success ${styles.exportBtn}`}
             onClick={exportResults}
             disabled={exportStatus === 'processing'}
           >
@@ -194,33 +184,21 @@ export function TopBar() {
             {!isProcessing ? (
               <button
                 type="submit"
-                className={styles.checkBtn}
+                className={`btn btn--accent btn--lg ${styles.checkBtn}`}
                 disabled={!crawlDomain.trim()}
               >
                 Start Crawl
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  className={styles.pauseBtn}
-                  onClick={handlePauseResume}
-                  disabled={isCancelling}
-                >
-                  {isPaused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  type="button"
-                  className={styles.cancelBtn}
-                  onClick={handleCancelOperation}
-                  disabled={isCancelling}
-                >
-                  {isCancelling ? 'Cancelling…' : 'Cancel'}
-                </button>
-              </>
+              <OperationControls
+                onTogglePause={handlePauseResume}
+                onCancel={handleCancelOperation}
+                isPaused={isPaused}
+                isCancelling={isCancelling}
+              />
             )}
             <button
-              className={styles.clearBtn}
+              className={`btn btn--neutral ${styles.clearBtn}`}
               onClick={clearAll}
               disabled={isProcessing || (!crawlDomain.trim() && crawlResults.length === 0)}
             >
@@ -251,7 +229,7 @@ export function TopBar() {
                 rows={2}
                 autoFocus
               />
-              <button type="submit" className={styles.addBtn} disabled={!urlInput.trim()}>
+              <button type="submit" className={`btn btn--neutral ${styles.addBtn}`} disabled={!urlInput.trim()}>
                 Add
               </button>
             </form>
@@ -277,34 +255,24 @@ export function TopBar() {
 
           <div className={styles.controls}>
             <span className={styles.urlCount}>{urls.length} URL{urls.length !== 1 ? 's' : ''}</span>
-            <button className={styles.clearBtn} onClick={clearAll} disabled={isProcessing || urls.length === 0}>
+            <button className={`btn btn--neutral ${styles.clearBtn}`} onClick={clearAll} disabled={isProcessing || urls.length === 0}>
               Clear
             </button>
             {!isProcessing ? (
               <button
-                className={styles.checkBtn}
+                className={`btn btn--accent btn--lg ${styles.checkBtn}`}
                 onClick={handleStartCheck}
                 disabled={urls.length === 0 && !urlInput.trim()}
               >
                 Check Links
               </button>
             ) : (
-              <>
-                <button
-                  className={styles.pauseBtn}
-                  onClick={handlePauseResume}
-                  disabled={isCancelling}
-                >
-                  {isPaused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  className={styles.cancelBtn}
-                  onClick={handleCancelOperation}
-                  disabled={isCancelling}
-                >
-                  {isCancelling ? 'Cancelling…' : 'Cancel'}
-                </button>
-              </>
+              <OperationControls
+                onTogglePause={handlePauseResume}
+                onCancel={handleCancelOperation}
+                isPaused={isPaused}
+                isCancelling={isCancelling}
+              />
             )}
           </div>
           {checkStartError && (
@@ -315,8 +283,9 @@ export function TopBar() {
         </>
       )}
 
-      {/* Progress */}
-      {(isProcessing || (progress && progress.checked > 0)) && (
+      {/* Progress — per-stage counts all derive from the same result array as
+          the table, so the bar and counters can never drift out of sync. */}
+      {(isProcessing || stages.total > 0) && (
         <div className={styles.progressRow}>
           <div className={styles.progressBar}>
             <div className={styles.progressFill} style={{ width: `${pct}%` }} />
@@ -325,12 +294,8 @@ export function TopBar() {
             {isCrawl && progress?.pagesCrawled != null && (
               <>{progress.pagesCrawled} pages crawled{' · '}</>
             )}
-            {progress?.checked ?? 0}/{progress?.total ?? 1} links checked
-            {' · '}
-            <span className={styles.brokenCount}>{progress?.brokenCount ?? 0} broken</span>
-            {progress && progress.warningCount > 0 && (
-              <>{' · '}<span className={styles.warningCount}>{progress.warningCount} warnings</span></>
-            )}
+            checking {stages.checking}/{discovered} links
+            {' · '}{stages.completed} completed
           </span>
         </div>
       )}

@@ -1,0 +1,20 @@
+.linkBtn {
+  background: none;
+  border: none;
+  color: var(--color-accent-soft);
+  cursor: pointer;
+  font-size: inherit;
+  padding: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.linkBtn:hover {
+  text-decoration: underline;
+}

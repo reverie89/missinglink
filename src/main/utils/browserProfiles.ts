@@ -46,7 +46,7 @@ const FIREFOX_FETCH = {
 }
 
 // Profiles — UA and sec-ch-ua must be self-consistent
-const BASE_PROFILES: Omit<BrowserProfile, never>[] = [
+const BASE_PROFILES: BrowserProfile[] = [
   // Chrome 131 / Windows
   {
     headers: {
