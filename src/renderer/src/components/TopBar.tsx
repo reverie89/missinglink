@@ -6,7 +6,7 @@ import { useExport } from '../hooks/useExport'
 import { processUrls, validateUrl } from '../../../shared/urlValidator'
 import { toErrorMessage } from '../utils/errors'
 import { stageProgressPct } from '../utils/progress'
-import { selectStageCounts } from '../selectors/results'
+import { selectLinkStageCounts } from '../selectors/results'
 import { OperationControls } from './OperationControls'
 import styles from './TopBar.module.css'
 
@@ -26,21 +26,23 @@ export function TopBar() {
   const selectedResultKey = useAppStore((s) => s.selectedResultKey)
   // Per-stage counts derived from the result array — single source of truth shared
   // with the table, so the progress text can never drift out of sync with the rows.
-  const stages = useAppStore(selectStageCounts)
+  // Restricted to links (crawled pages are shown in the separate "pages crawled"
+  // segment), so `checking N/total` counts links only.
+  const stages = useAppStore(selectLinkStageCounts)
 
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
   const [checkStartError, setCheckStartError] = useState<string | null>(null)
   const [crawlStartError, setCrawlStartError] = useState<string | null>(null)
-  const isScreenshotModalOpen = selectedResultKey !== null
+  const isDetailsModalOpen = selectedResultKey !== null
 
   // Handle Escape key to abort crawling
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (event.defaultPrevented) return
-      if (!isProcessing || isCancelling || isScreenshotModalOpen) return
+      if (!isProcessing || isCancelling || isDetailsModalOpen) return
       event.preventDefault()
       cancelCheck()
     }
@@ -49,7 +51,7 @@ export function TopBar() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isProcessing, isCancelling, isScreenshotModalOpen, cancelCheck])
+  }, [isProcessing, isCancelling, isDetailsModalOpen, cancelCheck])
 
   function getPendingUrlLines(): string[] {
     return urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
@@ -292,7 +294,7 @@ export function TopBar() {
             {isCrawl && progress?.pagesCrawled != null && (
               <>{progress.pagesCrawled} pages crawled{' · '}</>
             )}
-            checking {stages.checking}/{discovered} pages{' & '}links
+            checking {stages.checking}/{discovered} links
             {' · '}{stages.completed} completed
           </span>
         </div>

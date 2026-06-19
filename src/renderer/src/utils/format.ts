@@ -1,7 +1,7 @@
 /**
  * Formatting helpers for timestamps, durations, and response times.
  * Single source of truth for the date/duration formatting that was previously
- * inlined across ReportTable, ScreenshotModal, and useLinkChecker.
+ * inlined across ReportTable, DetailsModal, and useLinkChecker.
  */
 
 /**

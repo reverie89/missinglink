@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 /**
  * Call `onDismiss` when the Escape key is pressed while `active` is true.
  *
- * Replaces the inline `keydown` listeners that ScreenshotModal (and TopBar's
+ * Replaces the inline `keydown` listeners that DetailsModal (and TopBar's
  * crawl-cancel) each hand-rolled. The listener is only attached while `active`
  * is true and is removed on cleanup or when `active` flips to false.
  */

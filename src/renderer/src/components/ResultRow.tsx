@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useAppStore, type ColumnKey } from '../store/useAppStore'
-import { isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
+import { isBroken, isWarning } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import { getResultKey } from '../utils/results'
 import { formatCheckedAt, formatCheckedAtTime, formatResponseTime } from '../utils/format'
@@ -16,7 +16,7 @@ export interface ResultRowProps {
   showFoundOn: boolean
   groupTitle: string
   columnWidths: Record<ColumnKey, number>
-  onOpenScreenshot: (result: LinkCheckResult) => void
+  onOpenDetails: (result: LinkCheckResult) => void
 }
 
 /**
@@ -30,7 +30,7 @@ export function ResultRow({
   showFoundOn,
   groupTitle,
   columnWidths,
-  onOpenScreenshot,
+  onOpenDetails,
 }: ResultRowProps) {
   const rowClass = isBroken(result.errorCategory)
     ? styles.rowBroken
@@ -43,17 +43,10 @@ export function ResultRow({
   const isRowChecked = checkedRows.has(getResultKey(result))
 
   const rowClassName = `${styles.row} ${styles.childRow} ${rowClass} ${isRowChecked ? styles.rowChecked : ''}`
-  const needsScreenshot = isBroken(result.errorCategory) || isWarning(result.errorCategory)
-  const screenshotPending =
-    needsScreenshot &&
-    !result.screenshotPath &&
-    result.currentStep !== LinkCheckStep.COMPLETE &&
-    result.currentStep !== LinkCheckStep.SCREENSHOT_COMPLETE
-  const screenshotFailed =
-    needsScreenshot &&
-    !result.screenshotPath &&
-    (result.currentStep === LinkCheckStep.COMPLETE ||
-      result.currentStep === LinkCheckStep.SCREENSHOT_COMPLETE)
+  // Broken/warning rows always get a "View" button that opens the details modal,
+  // regardless of whether a screenshot was captured. The modal surfaces the
+  // pending/failed state itself, so the row never disables the button.
+  const canOpenDetails = isBroken(result.errorCategory) || isWarning(result.errorCategory)
 
   return (
     <div className={rowClassName} style={style}>
@@ -107,23 +100,19 @@ export function ResultRow({
         {formatResponseTime(result.responseTime)}
       </div>
       <div className={`${styles.cell} ${styles.cellScreenshot}`} style={getColumnStyle(columnWidths, 'screenshot')}>
-        {result.screenshotPath || screenshotPending ? (
+        {canOpenDetails ? (
           <button
             className={styles.screenshotBtn}
             onClick={(e) => {
               e.stopPropagation()
-              onOpenScreenshot(result)
+              onOpenDetails(result)
             }}
-            title="View screenshot"
-            aria-label="View screenshot"
+            title="View details"
+            aria-label="View details"
           >
             View
           </button>
-        ) : screenshotFailed ? (
-          <span className={styles.screenshotFailed} title={result.screenshotCaptureError ?? 'Screenshot capture failed'}>
-            Failed
-          </span>
-        ) : needsScreenshot ? 'N/A' : '—'}
+        ) : '—'}
       </div>
       <div
         className={`${styles.cell} ${styles.cellTimestamp}`}

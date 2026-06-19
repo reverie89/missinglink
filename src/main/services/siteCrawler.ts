@@ -294,7 +294,12 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   function emitProgress(currentUrl: string) {
     if (signal.aborted) return
-    const total = checked_urls.size + externalQueue.length
+    // `checked_urls` already holds every distinct URL we've decided to check —
+    // internal pages (crawl seeds + discovered) AND external links. Each is
+    // added exactly once, so its size is the true discovered total. Do NOT add
+    // `externalQueue.length`: those same external links are already in
+    // `checked_urls`, so summing the two double-counts them.
+    const total = checked_urls.size
     onProgress({
       checked,
       total: Math.max(total, checked),

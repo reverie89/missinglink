@@ -105,7 +105,7 @@ export function TableHeader({
         className={`${styles.headerCell} ${styles.cellScreenshot}`}
         style={getColumnStyle(columnWidths, 'screenshot')}
       >
-        Screenshot
+        Details
         {resize('screenshot')}
       </div>
       <div

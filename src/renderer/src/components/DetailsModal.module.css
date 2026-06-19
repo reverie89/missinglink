@@ -13,14 +13,18 @@
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border-mid);
   border-radius: var(--radius-lg);
+  /* Width scales with the viewport and keeps a fixed aspect ratio so the modal
+     grows/shrinks proportionally. Capped by the overlay (90vw / 90vh) so it
+     never spills the screen; the aspect-ratio + width resolve the actual size
+     while max-* enforce the bounds. */
+  width: 75vw;
+  aspect-ratio: 4 / 3;
   max-width: 90vw;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow: var(--shadow-modal);
-  min-width: 600px;
-  min-height: 500px;
 }
 
 .header {
@@ -87,6 +91,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* Allow this flex child to shrink below its content's intrinsic width so the
+     <pre> wraps inside the fixed-width modal instead of stretching it. */
+  min-width: 0;
 }
 
 .panelHeader {
@@ -105,6 +112,7 @@
   overflow: auto;
   max-height: 250px;
   background: var(--color-bg-deep);
+  min-width: 0;
 }
 
 .codeContent {
@@ -235,8 +243,9 @@
 /* Responsive adjustments */
 @media (max-width: 800px) {
   .modal {
-    min-width: 95vw;
-    min-height: 80vh;
+    /* Widen to fill the viewport on small screens; aspect-ratio still sets the
+       height. max-width: 90vw caps it under the overlay padding. */
+    width: 90vw;
   }
 
   .metadataContent {

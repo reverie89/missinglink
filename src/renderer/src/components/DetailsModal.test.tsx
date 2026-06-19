@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorCategory, type LinkCheckResult } from '../../../shared/types'
 import { useAppStore } from '../store/useAppStore'
 import { getResultKey } from '../utils/results'
-import { ScreenshotModal } from './ScreenshotModal'
-import styles from './ScreenshotModal.module.css'
+import { DetailsModal } from './DetailsModal'
+import styles from './DetailsModal.module.css'
 
 const LONG_URL =
   'https://example.com/really/long/path/that/keeps/going/and/going/and/going/for/testing/screenshot/modal/url/rendering?with=query&and=more&parameters=to-force-overflow'
@@ -51,7 +51,7 @@ function setExecCommand(mock: ReturnType<typeof vi.fn>): void {
   ;(document as any).execCommand = mock
 }
 
-describe('ScreenshotModal', () => {
+describe('DetailsModal', () => {
   beforeEach(() => {
     vi.useRealTimers()
     useAppStore.setState({ selectedResultKey: null, crawlResults: [] })
@@ -70,7 +70,7 @@ describe('ScreenshotModal', () => {
 
   it('renders URL in a dedicated scrollable header container and icon-only copy control', () => {
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const urlEl = screen.getByTitle(LONG_URL)
     expect(urlEl.className).toContain(styles.url)
@@ -85,7 +85,7 @@ describe('ScreenshotModal', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWriteText(writeText)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)
@@ -110,7 +110,7 @@ describe('ScreenshotModal', () => {
     setClipboardWriteText(writeText)
     setExecCommand(execCommand)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)
@@ -129,7 +129,7 @@ describe('ScreenshotModal', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWriteText(writeText)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const foundOnCopyBtn = screen.getByRole('button', { name: 'Copy Found On' })
     fireEvent.click(foundOnCopyBtn)
@@ -149,7 +149,7 @@ describe('ScreenshotModal', () => {
     setClipboardWriteText(writeText)
     setExecCommand(execCommand)
     setSelectedResult()
-    render(<ScreenshotModal />)
+    render(<DetailsModal />)
 
     const copyBtn = screen.getByRole('button', { name: 'Copy URL' })
     fireEvent.click(copyBtn)

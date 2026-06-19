@@ -156,7 +156,7 @@ export function ReportTable() {
                   groupTitle={row.groupTitle}
                   showFoundOn={showFoundOn}
                   columnWidths={columnWidths}
-                  onOpenScreenshot={(result) => selectResult(getResultKey(result))}
+                  onOpenDetails={(result) => selectResult(getResultKey(result))}
                   style={rowStyle}
                 />
               )
@@ -166,7 +166,7 @@ export function ReportTable() {
       </div>
 
       <div className={styles.footer}>
-        <span>{groupedResults.length} pages</span>
+        <span>{groupedResults.length} pages checked</span>
         <span className={styles.footerRight}>
           {brokenCount > 0 && <span className={styles.brokenStat}>{brokenCount} broken</span>}
           {warningCount > 0 && <span className={styles.warningStat}>{warningCount} warnings</span>}

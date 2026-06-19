@@ -6,9 +6,9 @@ import { formatCheckedAt, formatResponseTime } from '../utils/format'
 import { useDismissOnEscape } from '../hooks/useDismissOnEscape'
 import { CopyActionButton } from './CopyActionButton'
 import { StatusBadge } from './StatusBadge'
-import styles from './ScreenshotModal.module.css'
+import styles from './DetailsModal.module.css'
 
-export function ScreenshotModal() {
+export function DetailsModal() {
   // Live row derived from selectedResultKey so the modal reacts to step updates
   // (e.g. a screenshot finishing while the modal is open) without sync wiring.
   const selectedResult = useAppStore(selectSelectedResult)
@@ -50,15 +50,15 @@ export function ScreenshotModal() {
       onClick={() => selectResult(null)}
       role="dialog"
       aria-modal="true"
-      aria-label="Screenshot preview"
+      aria-label="Link details"
     >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.header}>
-          <div className={styles.url} title={selectedResult.url}>
-            {selectedResult.url}
-          </div>
           <div className={styles.statusBadge}>
             <StatusBadge result={selectedResult} />
+          </div>
+          <div className={styles.url} title={selectedResult.url}>
+            {selectedResult.url}
           </div>
           <div className={styles.headerActions}>
             <CopyActionButton
