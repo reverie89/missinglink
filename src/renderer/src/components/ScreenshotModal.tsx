@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { formatHtmlCode } from '../utils/htmlUtils'
+import { formatCheckedAt, formatResponseTime } from '../utils/format'
+import { useDismissOnEscape } from '../hooks/useDismissOnEscape'
 import { CopyActionButton } from './CopyActionButton'
 import styles from './ScreenshotModal.module.css'
 
@@ -8,20 +10,9 @@ export function ScreenshotModal() {
   const selectedResult = useAppStore((s) => s.selectedResult)
   const selectResult = useAppStore((s) => s.selectResult)
   const [dataUrl, setDataUrl] = useState('')
+  const isOpen = Boolean(selectedResult?.screenshotPath)
 
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        selectResult(null)
-      }
-    }
-    if (selectedResult?.screenshotPath) {
-      document.addEventListener('keydown', handleKey)
-    }
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [selectedResult, selectResult])
+  useDismissOnEscape(isOpen, () => selectResult(null))
 
   // Load screenshot as base64 data URL via IPC to avoid file:// cross-origin
   // restriction when the renderer is served from http://localhost in dev mode.
@@ -129,7 +120,7 @@ export function ScreenshotModal() {
             <div className={styles.metaRow}>
               <span className={styles.metaLabel}>Response Time:</span>
               <span className={styles.metaValue}>
-                {selectedResult.responseTime ? `${selectedResult.responseTime}ms` : 'N/A'}
+                {formatResponseTime(selectedResult.responseTime, 'N/A')}
               </span>
             </div>
             <div className={styles.metaRow}>
@@ -147,7 +138,7 @@ export function ScreenshotModal() {
             <div className={styles.metaRow}>
               <span className={styles.metaLabel}>Checked At:</span>
               <span className={styles.metaValue}>
-                {new Date(selectedResult.checkedAt).toLocaleString()}
+                {formatCheckedAt(selectedResult.checkedAt)}
               </span>
             </div>
           </div>

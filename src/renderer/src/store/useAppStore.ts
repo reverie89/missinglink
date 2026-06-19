@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import type { LinkCheckResult, ProgressUpdate, StepUpdate } from '../../../shared/types'
 import { ErrorCategory, isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
+import {
+  applyStepToResults,
+  getResultKey,
+  upsertResult,
+  withDefaultCompleteStep,
+} from '../utils/results'
 
 export type ExportStatus = 'idle' | 'processing' | 'completed' | 'error'
 export type ShowFilter = 'all' | 'broken' | 'warnings' | 'ok'
@@ -21,7 +27,7 @@ export interface Toast {
 
 export type ToastInput = Omit<Toast, 'id' | 'createdAt'>
 
-interface AppState {
+export interface AppState {
   // Mode
   mode: AppMode
   crawlDomain: string
@@ -65,14 +71,13 @@ interface AppState {
   selectAllRows: () => void
   unselectAllRows: () => void
   toggleAllRows: () => void
-  getHeaderCheckboxState: () => 'checked' | 'unchecked' | 'indeterminate'
 
   // Actions
   setMode: (mode: AppMode) => void
   setCrawlDomain: (domain: string) => void
   addUrls: (urls: string[]) => void
   removeUrl: (url: string) => void
-  clearAll: () => void
+  clearAll: () => Promise<void>
   clearUrlCheckResults: () => void
   clearCrawlResults: () => void
   setProcessing: (val: boolean) => void
@@ -95,84 +100,6 @@ interface AppState {
   // Toast actions
   addToast: (toast: ToastInput) => string
   dismissToast: (id: string) => void
-}
-
-const PENDING_ERROR_DETAILS = {
-  specificError: 'In progress',
-  description: 'Link is currently being checked.',
-  suggestedAction: 'Wait for the check to finish.',
-  isRetryable: false,
-}
-
-const getResultKey = (url: string, checkedAt: string): string => `${url}:${checkedAt}`
-
-const mergeResult = (existing: LinkCheckResult, incoming: LinkCheckResult): LinkCheckResult => ({
-  ...existing,
-  ...incoming,
-  errorDetails: incoming.errorDetails ?? existing.errorDetails,
-})
-
-const upsertResult = (results: LinkCheckResult[], incoming: LinkCheckResult): LinkCheckResult[] => {
-  const idx = results.findIndex(
-    (result) => result.url === incoming.url && result.checkedAt === incoming.checkedAt
-  )
-
-  if (idx === -1) {
-    return [...results, incoming]
-  }
-
-  const next = [...results]
-  next[idx] = mergeResult(next[idx], incoming)
-  return next
-}
-
-const createPartialResultFromStep = (step: StepUpdate): LinkCheckResult => ({
-  sn: step.sn,
-  url: step.url,
-  status: step.status ?? null,
-  statusText: step.statusText ?? 'Processing',
-  responseTime: step.responseTime ?? null,
-  errorCategory: step.errorCategory ?? ErrorCategory.OK,
-  errorDetails: step.errorDetails ?? PENDING_ERROR_DETAILS,
-  screenshotPath: step.screenshotPath,
-  screenshotAnnotationError: step.screenshotAnnotationError,
-  screenshotCaptureError: step.screenshotCaptureError,
-  targetElementHtml: step.targetElementHtml,
-  checkedAt: step.checkedAt!,
-  foundOnPage: step.foundOnPage,
-  currentStep: step.step,
-})
-
-const applyStepToResults = (results: LinkCheckResult[], step: StepUpdate): LinkCheckResult[] => {
-  if (!step.checkedAt) return results
-
-  const key = getResultKey(step.url, step.checkedAt)
-  const idx = results.findIndex((result) => getResultKey(result.url, result.checkedAt) === key)
-
-  if (idx === -1) {
-    return [...results, createPartialResultFromStep(step)]
-  }
-
-  const current = results[idx]
-  const patched: LinkCheckResult = {
-    ...current,
-    sn: step.sn ?? current.sn,
-    foundOnPage: step.foundOnPage ?? current.foundOnPage,
-    currentStep: step.step,
-    status: step.status ?? current.status,
-    statusText: step.statusText ?? current.statusText,
-    responseTime: step.responseTime ?? current.responseTime,
-    errorCategory: step.errorCategory ?? current.errorCategory,
-    errorDetails: step.errorDetails ?? current.errorDetails,
-    screenshotPath: step.screenshotPath ?? current.screenshotPath,
-    screenshotAnnotationError: step.screenshotAnnotationError ?? current.screenshotAnnotationError,
-    screenshotCaptureError: step.screenshotCaptureError ?? current.screenshotCaptureError,
-    targetElementHtml: step.targetElementHtml ?? current.targetElementHtml,
-  }
-
-  const next = [...results]
-  next[idx] = patched
-  return next
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -219,7 +146,7 @@ export const useAppStore = create<AppState>((set) => ({
     } catch (err) {
       console.warn('Failed to clear screenshots:', err)
     }
-    
+
     // Clear store state
     set({
       urls: [],
@@ -274,17 +201,11 @@ export const useAppStore = create<AppState>((set) => ({
 
   addUrlCheckResult: (r) =>
     set((state) => ({
-      urlCheckResults: upsertResult(state.urlCheckResults, {
-        ...r,
-        currentStep: r.currentStep ?? LinkCheckStep.COMPLETE,
-      }),
+      urlCheckResults: upsertResult(state.urlCheckResults, withDefaultCompleteStep(r)),
     })),
   addCrawlResult: (r) =>
     set((state) => ({
-      crawlResults: upsertResult(state.crawlResults, {
-        ...r,
-        currentStep: r.currentStep ?? LinkCheckStep.COMPLETE,
-      }),
+      crawlResults: upsertResult(state.crawlResults, withDefaultCompleteStep(r)),
     })),
 
   selectResult: (r) => set({ selectedResult: r }),
@@ -305,7 +226,7 @@ export const useAppStore = create<AppState>((set) => ({
 
   toggleRowCheck: (url, checkedAt) =>
     set((state) => {
-      const key = `${url}:${checkedAt}`
+      const key = getResultKey(url, checkedAt)
       const newSet = new Set(state.checkedRows)
       if (newSet.has(key)) {
         newSet.delete(key)
@@ -314,12 +235,12 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { checkedRows: newSet }
     }),
-  
+
   setRowsChecked: (rows, checked) =>
     set((state) => {
       const newSet = new Set(state.checkedRows)
       rows.forEach(({ url, checkedAt }) => {
-        const key = `${url}:${checkedAt}`
+        const key = getResultKey(url, checkedAt)
         if (checked) {
           newSet.add(key)
         } else {
@@ -331,50 +252,42 @@ export const useAppStore = create<AppState>((set) => ({
 
   selectAllRows: () =>
     set((state) => {
-      // Get filtered results to determine which rows are currently visible
       const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
-      
+      const filteredKeys = filteredResults.map((r) => getResultKey(r))
+
       const newSet = new Set(state.checkedRows)
-      filteredKeys.forEach(key => newSet.add(key))
+      filteredKeys.forEach((key) => newSet.add(key))
       return { checkedRows: newSet }
     }),
 
   unselectAllRows: () =>
     set((state) => {
-      // Get filtered results to determine which rows are currently visible
       const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
-      
+      const filteredKeys = filteredResults.map((r) => getResultKey(r))
+
       const newSet = new Set(state.checkedRows)
-      filteredKeys.forEach(key => newSet.delete(key))
+      filteredKeys.forEach((key) => newSet.delete(key))
       return { checkedRows: newSet }
     }),
 
   toggleAllRows: () =>
     set((state) => {
-      // Get filtered results to determine which rows are currently visible
       const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
-      
+      const filteredKeys = filteredResults.map((r) => getResultKey(r))
+
       // Check if all filtered rows are currently selected
-      const allSelected = filteredKeys.every(key => state.checkedRows.has(key))
-      
+      const allSelected = filteredKeys.every((key) => state.checkedRows.has(key))
+
       const newSet = new Set(state.checkedRows)
       if (allSelected) {
         // If all are selected, unselect all filtered rows
-        filteredKeys.forEach(key => newSet.delete(key))
+        filteredKeys.forEach((key) => newSet.delete(key))
       } else {
         // If not all are selected, select all filtered rows
-        filteredKeys.forEach(key => newSet.add(key))
+        filteredKeys.forEach((key) => newSet.add(key))
       }
       return { checkedRows: newSet }
     }),
-
-  getHeaderCheckboxState: () => {
-    // This will be implemented as a selector outside the store
-    return 'unchecked'
-  },
 
   addToast: (toast) => {
     const id =
@@ -391,87 +304,30 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }))
 
-// ── Derived selectors (compute from results, never stored separately) ────────
+// ── Derived selectors (imported from selectors/results.ts) ──────────────────
+// Re-exported here so existing imports (`from '../store/useAppStore'`) keep
+// working. New code should import selectors from '../selectors/results'.
 
-// Helper function to get the current results based on mode
-export const getCurrentResults = (state: AppState): LinkCheckResult[] => {
-  return state.mode === 'check' ? state.urlCheckResults : state.crawlResults
+import {
+  getCurrentResults,
+  selectResultsForExport,
+  selectBrokenResults,
+  selectWarningResults,
+  selectOkResults,
+  selectFilteredResults,
+  selectHeaderCheckboxState,
+} from '../selectors/results'
+
+export {
+  getCurrentResults,
+  selectResultsForExport,
+  selectBrokenResults,
+  selectWarningResults,
+  selectOkResults,
+  selectFilteredResults,
+  selectHeaderCheckboxState,
 }
 
-// Selector for export functionality - returns results based on current mode
-export const selectResultsForExport = (state: AppState): LinkCheckResult[] => {
-  return getCurrentResults(state)
-}
-
-export const selectBrokenResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => isBroken(r.errorCategory))
-
-export const selectWarningResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => isWarning(r.errorCategory))
-
-export const selectOkResults = (state: AppState) =>
-  getCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
-
-export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {
-  let base: LinkCheckResult[]
-  switch (state.showFilter) {
-    case 'broken':   base = selectBrokenResults(state); break
-    case 'warnings': base = selectWarningResults(state); break
-    case 'ok':       base = selectOkResults(state); break
-    default:         base = getCurrentResults(state)
-  }
-
-  if (state.searchQuery.trim()) {
-    const q = state.searchQuery.toLowerCase()
-    base = base.filter(
-      (r) =>
-        r.url.toLowerCase().includes(q) ||
-        r.errorDetails.specificError.toLowerCase().includes(q) ||
-        (r.status !== null && String(r.status).includes(q))
-    )
-  }
-
-  // Apply sorting - if no explicit sort column, sort by checkedAt descending (newest first)
-  if (state.sortColumn) {
-    const col = state.sortColumn
-    const dir = state.sortDirection === 'asc' ? 1 : -1
-    base = [...base].sort((a, b) => {
-      switch (col) {
-        case 'sn':      return dir * ((a.sn ?? 0) - (b.sn ?? 0))
-        case 'url':     return dir * a.url.localeCompare(b.url)
-        case 'foundOn': return dir * (a.foundOnPage ?? '').localeCompare(b.foundOnPage ?? '')
-        case 'status':  return dir * ((a.status ?? 0) - (b.status ?? 0))
-        case 'time':    return dir * ((a.responseTime ?? 0) - (b.responseTime ?? 0))
-        case 'checkedAt': return dir * (new Date(a.checkedAt).getTime() - new Date(b.checkedAt).getTime())
-        default:        return 0
-      }
-    })
-  } else {
-    // Default sorting: newest results first (checkedAt descending)
-    base = [...base].sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime())
-  }
-
-  return base
-}
-
-// Header checkbox state selector
-export const selectHeaderCheckboxState = (state: AppState): 'checked' | 'unchecked' | 'indeterminate' => {
-  // Get filtered results to determine which rows are currently visible
-  const filteredResults = selectFilteredResults(state)
-  const filteredKeys = filteredResults.map(r => `${r.url}:${r.checkedAt}`)
-  
-  if (filteredKeys.length === 0) {
-    return 'unchecked'
-  }
-  
-  const allSelected = filteredKeys.every(key => state.checkedRows.has(key))
-  const someSelected = filteredKeys.some(key => state.checkedRows.has(key))
-  
-  if (allSelected) {
-    return 'checked'
-  } else if (someSelected) {
-    return 'indeterminate'
-  } else {
-    return 'unchecked'
-  }
-}
+// Used by selectors/results.ts for classification — keep the single source of
+// truth here (re-exported for the selector module's convenience).
+export { isBroken, isWarning, ErrorCategory, LinkCheckStep }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { GoCheck, GoAlert, GoX } from 'react-icons/go'
+import { GoCheck, GoAlert, GoFlame, GoX } from 'react-icons/go'
 import { useAppStore, type Toast as ToastData } from '../store/useAppStore'
 import styles from './Toast.module.css'
 
@@ -56,7 +56,7 @@ function ToastItem({ toast }: { toast: ToastData }) {
         ) : toast.variant === 'warning' ? (
           <GoAlert size={18} />
         ) : (
-          <GoAlert size={18} />
+          <GoFlame size={18} />
         )}
       </span>
       <div className={styles.body}>

@@ -29,7 +29,7 @@
 
 .button {
   padding: 10px 24px;
-  background: #3b82f6;
+  background: var(--color-accent);
   color: white;
   border: none;
   border-radius: 6px;
@@ -38,5 +38,5 @@
 }
 
 .button:hover {
-  background: #2563eb;
+  background: var(--color-accent-hover);
 }

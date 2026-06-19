@@ -1,18 +1,12 @@
 // Utility functions for HTML handling in the renderer
 
 /**
- * Escapes HTML characters in a string so they display as text rather than being parsed as HTML
- */
-export function escapeHtml(html: string): string {
-  return html
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"')
-}
-
-/**
- * Formats HTML for display with proper indentation
+ * Formats HTML for display with proper indentation.
+ *
+ * NOTE: callers render the return value as a React text child (e.g. inside
+ * `<pre>`), and React already escapes text content — so we must NOT pre-escape
+ * here, or the entities get escaped a second time and the user sees literal
+ * `&lt;`/`&quot;` instead of `<`/`"`.
  */
 export function formatHtmlForDisplay(html: string): string {
   // Basic indentation for common HTML structures
@@ -22,10 +16,10 @@ export function formatHtmlForDisplay(html: string): string {
 }
 
 /**
- * Combines escaping and formatting for HTML display
+ * Formats an HTML snippet for display as code. Returns the formatted markup
+ * verbatim (no escaping); the caller's React text node handles escaping.
  */
 export function formatHtmlCode(html: string): string {
   if (!html) return ''
-  const escaped = escapeHtml(html)
-  return formatHtmlForDisplay(escaped)
+  return formatHtmlForDisplay(html)
 }

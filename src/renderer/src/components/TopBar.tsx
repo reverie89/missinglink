@@ -3,28 +3,26 @@ import { useAppStore, type AppMode } from '../store/useAppStore'
 import { useLinkChecker } from '../hooks/useLinkChecker'
 import { useExport } from '../hooks/useExport'
 import { processUrls, validateUrl } from '../../../shared/urlValidator'
+import { toErrorMessage } from '../utils/errors'
+import { progressPct } from '../utils/progress'
+import { OperationControls } from './OperationControls'
 import styles from './TopBar.module.css'
 
 export function TopBar() {
-  const { 
-    urls, 
-    addUrls, 
-    removeUrl, 
-    clearAll, 
-    isProcessing, 
-    isCheckingUrls, 
-    isCrawlingWebsite, 
-    progress, 
-    urlCheckProgress, 
-    crawlProgress, 
-    mode, 
-    setMode, 
-    crawlDomain, 
-    setCrawlDomain, 
-    urlCheckResults, 
-    crawlResults,
-    selectedResult,
-  } = useAppStore()
+  // Per-field selectors — avoids subscribing the whole component to every store change.
+  const urls = useAppStore((s) => s.urls)
+  const addUrls = useAppStore((s) => s.addUrls)
+  const removeUrl = useAppStore((s) => s.removeUrl)
+  const clearAll = useAppStore((s) => s.clearAll)
+  const isProcessing = useAppStore((s) => s.isProcessing)
+  const progress = useAppStore((s) => s.progress)
+  const mode = useAppStore((s) => s.mode)
+  const setMode = useAppStore((s) => s.setMode)
+  const crawlDomain = useAppStore((s) => s.crawlDomain)
+  const setCrawlDomain = useAppStore((s) => s.setCrawlDomain)
+  const crawlResults = useAppStore((s) => s.crawlResults)
+  const selectedResult = useAppStore((s) => s.selectedResult)
+
   const { startCheck, startCrawl, cancelCheck, togglePause, isPaused, isCancelling } = useLinkChecker()
   const { exportResults, exportStatus } = useExport()
   const [urlInput, setUrlInput] = useState('')
@@ -47,12 +45,6 @@ export function TopBar() {
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [isProcessing, isCancelling, isScreenshotModalOpen, cancelCheck])
-
-  function getErrorMessage(error: unknown, fallback: string): string {
-    if (error instanceof Error && error.message.trim()) return error.message
-    const message = String(error ?? '').trim()
-    return message || fallback
-  }
 
   function getPendingUrlLines(): string[] {
     return urlInput.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
@@ -89,7 +81,7 @@ export function TopBar() {
     setCrawlDomain(result.url)
     setCrawlStartError(null)
     void startCrawl(result.url).catch((error) => {
-      setCrawlStartError(getErrorMessage(error, 'Failed to start website crawl.'))
+      setCrawlStartError(toErrorMessage(error, 'Failed to start website crawl.'))
     })
   }
 
@@ -114,7 +106,7 @@ export function TopBar() {
 
     setCheckStartError(null)
     void startCheck(urlsToCheck).catch((error) => {
-      setCheckStartError(getErrorMessage(error, 'Failed to start URL check.'))
+      setCheckStartError(toErrorMessage(error, 'Failed to start URL check.'))
     })
   }
 
@@ -128,20 +120,8 @@ export function TopBar() {
 
   const isCrawl = mode === 'crawl'
 
-  // Calculate progress for both operations
-  const urlCheckPct = urlCheckProgress
-    ? Math.round((urlCheckProgress.checked / Math.max(urlCheckProgress.total, 1)) * 100)
-    : 0
-
-  const crawlPct = crawlProgress
-    ? Math.round((crawlProgress.checked / Math.max(crawlProgress.total, 1)) * 100)
-    : 0
-
-  // Use appropriate progress based on current mode
-  const currentProgress = isCrawl ? crawlProgress : urlCheckProgress
-  const pct = currentProgress
-    ? Math.round((currentProgress.checked / Math.max(currentProgress.total, 1)) * 100)
-    : 0
+  // Progress is shown from the global progress state (the active operation).
+  const pct = progressPct(progress)
 
   return (
     <div className={styles.topBar}>
@@ -200,24 +180,12 @@ export function TopBar() {
                 Start Crawl
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  className={styles.pauseBtn}
-                  onClick={handlePauseResume}
-                  disabled={isCancelling}
-                >
-                  {isPaused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  type="button"
-                  className={styles.cancelBtn}
-                  onClick={handleCancelOperation}
-                  disabled={isCancelling}
-                >
-                  {isCancelling ? 'Cancelling…' : 'Cancel'}
-                </button>
-              </>
+              <OperationControls
+                onTogglePause={handlePauseResume}
+                onCancel={handleCancelOperation}
+                isPaused={isPaused}
+                isCancelling={isCancelling}
+              />
             )}
             <button
               className={styles.clearBtn}
@@ -289,22 +257,12 @@ export function TopBar() {
                 Check Links
               </button>
             ) : (
-              <>
-                <button
-                  className={styles.pauseBtn}
-                  onClick={handlePauseResume}
-                  disabled={isCancelling}
-                >
-                  {isPaused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  className={styles.cancelBtn}
-                  onClick={handleCancelOperation}
-                  disabled={isCancelling}
-                >
-                  {isCancelling ? 'Cancelling…' : 'Cancel'}
-                </button>
-              </>
+              <OperationControls
+                onTogglePause={handlePauseResume}
+                onCancel={handleCancelOperation}
+                isPaused={isPaused}
+                isCancelling={isCancelling}
+              />
             )}
           </div>
           {checkStartError && (

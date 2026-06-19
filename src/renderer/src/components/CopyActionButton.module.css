@@ -20,7 +20,7 @@
 }
 
 .button:focus-visible {
-  outline: 1px solid #60a5fa;
+  outline: 1px solid var(--color-accent-soft);
   outline-offset: 1px;
 }
 

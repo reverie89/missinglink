@@ -1,6 +1,6 @@
 .topBar {
-  background: #1e1e2e;
-  border-bottom: 1px solid #2e2e45;
+  background: var(--color-bg-panel);
+  border-bottom: 1px solid var(--color-border);
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
@@ -12,8 +12,8 @@
 .modeToggle {
   display: flex;
   gap: 2px;
-  background: #111827;
-  border: 1px solid #374151;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-mid);
   border-radius: 7px;
   padding: 2px;
 }
@@ -21,7 +21,7 @@
 .modeBtn {
   padding: 5px 14px;
   background: transparent;
-  color: #6b7280;
+  color: var(--color-text-dim);
   border: none;
   border-radius: 5px;
   cursor: pointer;
@@ -40,12 +40,12 @@
 }
 
 .modeBtnActive {
-  background: #3b82f6;
+  background: var(--color-accent);
   color: white;
 }
 
 .modeBtnActive:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--color-accent-hover);
   color: white;
 }
 
@@ -57,18 +57,18 @@
 
 .crawlInput {
   flex: 1;
-  background: #111827;
-  border: 1px solid #374151;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-mid);
   border-radius: 6px;
-  color: #e5e7eb;
+  color: var(--color-text);
   font-size: 0.85rem;
   padding: 7px 10px;
-  font-family: 'Consolas', 'Monaco', monospace;
+  font-family: var(--font-mono);
 }
 
 .crawlInput:focus {
   outline: none;
-  border-color: #3b82f6;
+  border-color: var(--color-accent);
 }
 
 .crawlInput:disabled {
@@ -112,27 +112,27 @@
 
 .urlInput {
   flex: 1;
-  background: #111827;
-  border: 1px solid #374151;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border-mid);
   border-radius: 6px;
-  color: #e5e7eb;
+  color: var(--color-text);
   font-size: 0.82rem;
   padding: 6px 10px;
   resize: none;
-  font-family: 'Consolas', 'Monaco', monospace;
+  font-family: var(--font-mono);
   line-height: 1.4;
 }
 
 .urlInput:focus {
   outline: none;
-  border-color: #3b82f6;
+  border-color: var(--color-accent);
 }
 
 .addBtn {
   padding: 6px 14px;
-  background: #374151;
-  color: #e5e7eb;
-  border: 1px solid #4b5563;
+  background: var(--color-border-mid);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.82rem;
@@ -140,7 +140,7 @@
 }
 
 .addBtn:hover:not(:disabled) {
-  background: #4b5563;
+  background: var(--color-border-strong);
 }
 
 .urlList {
@@ -149,9 +149,9 @@
   padding: 0;
   max-height: 120px;
   overflow-y: auto;
-  border: 1px solid #2e2e45;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: #111827;
+  background: var(--color-bg-input);
   -webkit-app-region: no-drag;
 }
 
@@ -170,8 +170,8 @@
 .urlListUrl {
   flex: 1;
   font-size: 0.78rem;
-  font-family: 'Consolas', 'Monaco', monospace;
-  color: #9ca3af;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -181,7 +181,7 @@
   flex-shrink: 0;
   background: none;
   border: none;
-  color: #6b7280;
+  color: var(--color-text-dim);
   cursor: pointer;
   font-size: 1rem;
   line-height: 1;
@@ -190,7 +190,7 @@
 }
 
 .removeUrlBtn:hover:not(:disabled) {
-  color: #f87171;
+  color: var(--color-broken);
   background: #2d1f1f;
 }
 
@@ -209,13 +209,13 @@
 
 .urlCount {
   font-size: 0.78rem;
-  color: #6b7280;
+  color: var(--color-text-dim);
   margin-right: auto;
 }
 
 .checkBtn {
   padding: 8px 20px;
-  background: #3b82f6;
+  background: var(--color-accent);
   color: white;
   border: none;
   border-radius: 6px;
@@ -225,7 +225,7 @@
 }
 
 .checkBtn:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--color-accent-hover);
 }
 
 .checkBtn:disabled {
@@ -235,7 +235,7 @@
 
 .cancelBtn {
   padding: 8px 20px;
-  background: #dc2626;
+  background: var(--color-cancel);
   color: white;
   border: none;
   border-radius: 6px;
@@ -244,12 +244,12 @@
 }
 
 .cancelBtn:hover {
-  background: #b91c1c;
+  background: var(--color-cancel-hover);
 }
 
 .pauseBtn {
   padding: 8px 20px;
-  background: #d97706;
+  background: var(--color-pause);
   color: white;
   border: none;
   border-radius: 6px;
@@ -258,12 +258,12 @@
 }
 
 .pauseBtn:hover:not(:disabled) {
-  background: #b45309;
+  background: var(--color-pause-hover);
 }
 
 .exportBtn {
   padding: 6px 14px;
-  background: #059669;
+  background: var(--color-export);
   color: white;
   border: none;
   border-radius: 6px;
@@ -272,7 +272,7 @@
 }
 
 .exportBtn:hover:not(:disabled) {
-  background: #047857;
+  background: var(--color-export-hover);
 }
 
 .exportBtn:disabled {
@@ -282,16 +282,16 @@
 
 .clearBtn {
   padding: 6px 14px;
-  background: #374151;
-  color: #9ca3af;
-  border: 1px solid #4b5563;
+  background: var(--color-border-mid);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border-strong);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.82rem;
 }
 
 .clearBtn:hover:not(:disabled) {
-  background: #4b5563;
+  background: var(--color-border-strong);
 }
 
 .clearBtn:disabled {
@@ -308,30 +308,30 @@
 .progressBar {
   flex: 1;
   height: 4px;
-  background: #374151;
+  background: var(--color-border-mid);
   border-radius: 2px;
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
-  background: #3b82f6;
+  background: var(--color-accent);
   border-radius: 2px;
   transition: width 0.2s ease;
 }
 
 .progressText {
   font-size: 0.78rem;
-  color: #6b7280;
+  color: var(--color-text-dim);
   white-space: nowrap;
 }
 
 .brokenCount {
-  color: #f87171;
+  color: var(--color-broken);
 }
 
 .warningCount {
-  color: #fbbf24;
+  color: var(--color-warning);
 }
 
 .inlineError {

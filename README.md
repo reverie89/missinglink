@@ -61,13 +61,7 @@ Results stream into the table live as each URL is checked.
 
 ---
 
-## Download
-
-Go to the [Releases page](../../releases/latest) and download the installer for your platform:
-
 ## Quick Start
-
-### Download
 
 Pre-built binaries are published on the [Releases page](https://github.com/reverie89/missinglink/releases).
 
@@ -125,19 +119,19 @@ The app offers two modes:
 
 ### CSV export columns
 
-- `S/N`
-- `Crawled URL`
-- `Checked URL`
-- `Status Code`
-- `Category`
-- `Response Time (ms)`
-- `Error Details`
-- `Suggested Action`
-- `Target Element HTML`
-- `Screenshot File`
-- `Checked At`
+- **S/N** — Sequential number for each result
+- **Crawled URL** — The page where the broken link was found (crawl mode only)
+- **Checked URL** — The actual link that was checked
+- **Status Code** — HTTP status code received
+- **Category** — Classification (OK, Warning, Broken)
+- **Response Time (ms)** — Time taken to get a response
+- **Error Details** — Specific error message
+- **Suggested Action** — Recommended next steps
+- **Target Element HTML** — HTML of the `<a>` element (when located)
+- **Screenshot File** — Filename of the screenshot (if available)
+- **Checked At** — Timestamp of when the check was performed
 
-## Build and Release
+## Result status colors
 
 | Color | Status | Meaning |
 |---|---|---|
@@ -149,21 +143,9 @@ Use the filter bar to search by URL text, or use the filter buttons to view only
 
 Click any broken-link row with a "View" button to open the full-screen screenshot of that page.
 
-### Step 6: Export
+### Step 4: Export
 
-Click **Export** to save a CSV file. In the save dialog, choose a location.
-
-The CSV file contains the following columns:
-- **S/N** — Sequential number for each result
-- **Crawled URL** — The page where the broken link was found (for crawl mode)
-- **Checked URL** — The actual broken link
-- **Status Code** — HTTP status code received
-- **Category** — Classification (OK, Warning, Broken)
-- **Response Time (ms)** — Time taken to get a response
-- **Error Details** — Specific error message
-- **Suggested Action** — Recommended next steps
-- **Screenshot File** — Filename of the screenshot (if available)
-- **Checked At** — Timestamp of when the check was performed
+Click **Export** to save a CSV file. In the save dialog, choose a location. The CSV contains the columns listed under [CSV export columns](#csv-export-columns) below.
 
 ---
 
@@ -281,11 +263,46 @@ npx playwright install
 
 ```text
 src/
-  main/      Electron main process services + IPC handlers
-  preload/   Safe renderer API bridge
-  renderer/  React UI
-  shared/    Shared types and utilities
+  main/        Electron main process
+    index.ts             app + window lifecycle
+    ipc/handlers.ts      IPC handler registration + operation orchestration
+    services/            linkChecker, siteCrawler, screenshotService,
+                         exportService, httpShared (shared HTTP helpers)
+    utils/               csvParser, browserProfiles
+  preload/     Safe renderer API bridge (contextBridge)
+  renderer/    React UI
+    src/
+      components/       TopBar, ReportTable, TableHeader, FilterBar,
+                        ScreenshotModal, Toast, CopyActionButton,
+                        OperationControls, TriStateCheckbox, ExternalLinkCell,
+                        StatusBadge, ErrorBoundary
+      hooks/            useLinkChecker, useExport, useRowGrouping,
+                        useExpandedGroups, useDismissOnEscape
+      store/            Zustand store (state + actions only)
+      selectors/        derived store selectors (pure functions)
+      utils/            format, results, errors, progress, clipboard, htmlUtils
+      styles/global.css :root design tokens (colors, fonts, recipes)
+  shared/      Types + IPC contract imported by all processes
+    types.ts            ErrorCategory, LinkCheckResult, ProgressUpdate, StepUpdate
+    ipc-channels.ts     IpcChannels — the channel-name contract
+    urlValidator.ts     validateUrl / processUrls
 ```
+
+### Code conventions
+
+The codebase follows **KISS · DRY · SOLID · YAGNI**. The full ruleset — including
+file-placement guidance, the shared-helper policy, design-token usage, and the
+IPC contract — lives in [`CLAUDE.md`](CLAUDE.md). Read it before contributing.
+
+Highlights:
+- **Shared logic is never duplicated.** Cross-service HTTP helpers live in
+  `main/services/httpShared.ts`; cross-component renderer helpers live in
+  `renderer/src/utils/`; cross-process types/channels live in `shared/`.
+- **Components present, hooks orchestrate, stores hold state, selectors derive.**
+  No god-components; workflow logic lives in hooks, not in views.
+- **Design tokens** (`var(--color-*)`, `var(--font-*)`) are defined once in
+  `styles/global.css` and referenced everywhere — no hardcoded palette in
+  component CSS.
 
 ## License
 

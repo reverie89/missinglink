@@ -2,13 +2,16 @@ import { useEffect } from 'react'
 import { useAppStore, selectResultsForExport } from '../store/useAppStore'
 
 export function useExport() {
-  const { exportStatus, exportError, setExportStatus } = useAppStore()
+  // Per-field selectors so this hook only re-renders when these slices change.
+  const exportStatus = useAppStore((s) => s.exportStatus)
+  const exportError = useAppStore((s) => s.exportError)
+  const setExportStatus = useAppStore((s) => s.setExportStatus)
 
   useEffect(() => {
     return window.electronAPI.onExportStatus((status, message) => {
       if (status === 'completed') {
         setExportStatus('completed')
-        setTimeout(() => setExportStatus('idle'), 3_000)
+        setTimeout(() => setExportStatus('idle'), EXPORT_IDLE_RESET_MS)
       } else if (status === 'canceled') {
         setExportStatus('idle')
       } else {
@@ -32,3 +35,6 @@ export function useExport() {
 
   return { exportResults, exportStatus, exportError }
 }
+
+const EXPORT_IDLE_RESET_MS = 3_000
+

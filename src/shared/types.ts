@@ -44,7 +44,6 @@ export interface LinkCheckResult {
   checkedAt: string;         // ISO 8601 timestamp
   foundOnPage?: string;      // set in crawl mode: the page where this link was discovered
   currentStep?: LinkCheckStep; // current step in the checking process
-  stepStartTime?: number;    // timestamp when current step started
 }
 
 export interface ProgressUpdate {
@@ -94,8 +93,4 @@ export function isBroken(category: ErrorCategory): boolean {
 
 export function isWarning(category: ErrorCategory): boolean {
   return WARNING_CATEGORIES.has(category)
-}
-
-export function isOk(category: ErrorCategory): boolean {
-  return category === ErrorCategory.OK || category === ErrorCategory.REDIRECT
 }
