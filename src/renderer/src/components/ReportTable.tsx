@@ -144,7 +144,8 @@ function GroupRow({
         />
       </div>
 
-      <div className={`${styles.cell} ${styles.cellSn}`}>{group.results.length}</div>
+      <div className={`${styles.cell} ${styles.cellSn}`}>—</div>
+      <div className={`${styles.cell} ${styles.cellCount}`}>{group.results.length}</div>
 
       {showFoundOn && (
         <div className={`${styles.cell} ${styles.cellFoundOn} ${styles.groupPageCell}`} title={group.title}>
@@ -186,9 +187,7 @@ function GroupRow({
         </div>
       )}
 
-      <div className={`${styles.cell} ${styles.cellUrl} ${styles.groupSummary}`}>
-        {group.results.length} links
-      </div>
+      <div className={`${styles.cell} ${styles.cellUrl}`}></div>
 
       <div className={`${styles.cell} ${styles.cellStatus}`}>
         <div className={styles.groupStatusSummary}>
@@ -259,6 +258,7 @@ function ResultRow({
       </div>
 
       <div className={`${styles.cell} ${styles.cellSn}`}>{result.sn ?? '—'}</div>
+      <div className={`${styles.cell} ${styles.cellCount}`}>—</div>
 
       {showFoundOn && (
         <div className={`${styles.cell} ${styles.cellFoundOn} ${styles.childFoundOn}`} title={groupTitle}>
@@ -516,6 +516,9 @@ export function ReportTable() {
           title="Sort by S/N"
         >
           S/N <SortIndicator col="sn" activeCol={sortColumn} dir={sortDirection} />
+        </div>
+        <div className={`${styles.headerCell} ${styles.cellCount}`} title="Number of links on this page">
+          Count
         </div>
         {showFoundOn && (
           <div

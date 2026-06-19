@@ -8,6 +8,19 @@ export type AppMode = 'check' | 'crawl'
 export type SortDirection = 'asc' | 'desc'
 export type OperationType = 'urlCheck' | 'crawl'
 
+export type ToastVariant = 'success' | 'warning' | 'error'
+
+export interface Toast {
+  id: string
+  variant: ToastVariant
+  title: string
+  message?: string
+  detail?: string
+  createdAt: number
+}
+
+export type ToastInput = Omit<Toast, 'id' | 'createdAt'>
+
 interface AppState {
   // Mode
   mode: AppMode
@@ -37,6 +50,9 @@ interface AppState {
   searchQuery: string
   exportStatus: ExportStatus
   exportError: string | null
+
+  // Toast notifications
+  toasts: Toast[]
 
   // Sort state
   sortColumn: string | null
@@ -75,6 +91,10 @@ interface AppState {
   setSearchQuery: (q: string) => void
   setExportStatus: (s: ExportStatus, error?: string) => void
   toggleSort: (col: string) => void
+
+  // Toast actions
+  addToast: (toast: ToastInput) => string
+  dismissToast: (id: string) => void
 }
 
 const PENDING_ERROR_DETAILS = {
@@ -178,6 +198,7 @@ export const useAppStore = create<AppState>((set) => ({
   sortColumn: null,
   sortDirection: 'asc',
   checkedRows: new Set<string>(),
+  toasts: [],
 
   setMode: (mode) => set({ mode }),
 
@@ -354,6 +375,20 @@ export const useAppStore = create<AppState>((set) => ({
     // This will be implemented as a selector outside the store
     return 'unchecked'
   },
+
+  addToast: (toast) => {
+    const id =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    set((state) => ({
+      toasts: [...state.toasts, { ...toast, id, createdAt: Date.now() }],
+    }))
+    return id
+  },
+
+  dismissToast: (id) =>
+    set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }))
 
 // ── Derived selectors (compute from results, never stored separately) ────────

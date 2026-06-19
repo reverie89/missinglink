@@ -1,7 +1,8 @@
 import { app, BrowserWindow, Rectangle } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import Jimp from 'jimp'
+import { Jimp, intToRGBA, rgbaToInt, loadFont, type JimpInstance } from 'jimp'
+import { SANS_16_WHITE } from 'jimp/fonts'
 
 const SCREENSHOT_WIDTH = 1280
 const SCREENSHOT_HEIGHT = 800
@@ -233,17 +234,17 @@ async function annotateHighlight(
 
   // Text via built-in jimp font — non-fatal: box/border are the critical annotation
   try {
-    const font = await Jimp.loadFont(Jimp.FONT_SANS_16_WHITE)
-    image.print(font, imgX + 4, labelY - 20, 'Broken Link')
+    const font = await loadFont(SANS_16_WHITE)
+    image.print({ font, x: imgX + 4, y: labelY - 20, text: 'Broken Link' })
   } catch {
     // label text optional; box and border are already drawn
   }
 
-  return image.getBufferAsync(Jimp.MIME_JPEG)
+  return image.getBuffer('image/jpeg')
 }
 
 function drawFilledRect(
-  image: Jimp,
+  image: JimpInstance,
   x: number,
   y: number,
   w: number,
@@ -256,10 +257,10 @@ function drawFilledRect(
     if (py % 8 === 0) throwIfAborted(signal)
     for (let px = x; px < Math.min(x + w, width); px++) {
       // Alpha blend onto existing pixel
-      const src = Jimp.intToRGBA(color)
-      const dst = Jimp.intToRGBA(image.getPixelColor(px, py))
+      const src = intToRGBA(color)
+      const dst = intToRGBA(image.getPixelColor(px, py))
       const a = src.a / 255
-      const blended = Jimp.rgbaToInt(
+      const blended = rgbaToInt(
         Math.round(src.r * a + dst.r * (1 - a)),
         Math.round(src.g * a + dst.g * (1 - a)),
         Math.round(src.b * a + dst.b * (1 - a)),
@@ -271,7 +272,7 @@ function drawFilledRect(
 }
 
 function drawBorderRect(
-  image: Jimp,
+  image: JimpInstance,
   x: number,
   y: number,
   w: number,
@@ -440,6 +441,16 @@ export async function captureScreenshot(
   try {
     await loadWithTimeout(win, pageUrl, signal)
     throwIfAborted(signal)
+
+    // Pause any embedded video/audio so it can't play or make sound during capture.
+    await win.webContents
+      .executeJavaScript(
+        `Array.from(document.querySelectorAll('video, audio')).forEach(m => {
+           try { m.pause(); m.muted = true; m.autoplay = false; } catch {}
+         })`,
+        true,
+      )
+      .catch(() => {})
 
     // Try to clip around the broken link and return its highlight box for UI overlay.
     let clip: Rectangle | undefined

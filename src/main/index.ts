@@ -10,6 +10,9 @@ if (!app.requestSingleInstanceLock()) {
 
 nativeTheme.themeSource = 'dark'
 
+// Stop media (e.g. embedded videos) from autoplaying in any window.
+app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required')
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
@@ -40,6 +43,11 @@ function createWindow(): BrowserWindow {
 
   return win
 }
+
+// Backstop: mute every browser window so any media that does play is silent.
+app.on('browser-window-created', (_event, win) => {
+  win.webContents.setAudioMuted(true)
+})
 
 app.whenReady().then(() => {
   clearAllScreenshots()

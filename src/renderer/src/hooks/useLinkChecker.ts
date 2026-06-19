@@ -29,7 +29,8 @@ export function useLinkChecker() {
     addCrawlResult,
     urlCheckResults,
     crawlResults,
-    updateStepProgress
+    updateStepProgress,
+    addToast
   } = useAppStore()
   const unsubscribeRefs = useRef<Array<() => void>>([])
 
@@ -120,6 +121,9 @@ export function useLinkChecker() {
     setCancelling(false)
     subscribeToEvents()
 
+    const startedAt = Date.now()
+    let cancelled = false
+
     try {
       await window.electronAPI.setPaused(isPaused)
       await window.electronAPI.crawlSite(domain.trim())
@@ -127,10 +131,61 @@ export function useLinkChecker() {
       console.error('Crawl site error:', error)
       throw toError(error, 'Failed to start website crawl.')
     } finally {
+      cancelled = useAppStore.getState().isCancelling
+      const results = useAppStore.getState().crawlResults
       setProcessing(false)
       setCancelling(false)
       cleanup()
+      // Only announce a finished crawl if any results were collected.
+      if (results.length > 0) {
+        announceCrawlComplete({
+          cancelled,
+          results,
+          domain: domain.trim(),
+          elapsedMs: Date.now() - startedAt
+        })
+      }
     }
+  }
+
+  function announceCrawlComplete({
+    cancelled,
+    results,
+    domain,
+    elapsedMs
+  }: {
+    cancelled: boolean
+    results: LinkCheckResult[]
+    domain: string
+    elapsedMs: number
+  }) {
+    const total = results.length
+    const broken = results.filter((r) => isBroken(r.errorCategory)).length
+
+    if (cancelled) {
+      addToast({
+        variant: 'warning',
+        title: 'Crawl cancelled',
+        message: `${total} link${total === 1 ? '' : 's'} checked before cancel`,
+        detail: domain
+      })
+      return
+    }
+
+    addToast({
+      variant: 'success',
+      title: 'Crawl complete',
+      message: `${total} link${total === 1 ? '' : 's'} checked · ${broken} broken`,
+      detail: `${domain} · ${formatDuration(elapsedMs)}`
+    })
+  }
+
+  function formatDuration(ms: number): string {
+    const totalSeconds = Math.round(ms / 1000)
+    const minutes = Math.floor(totalSeconds / 60)
+    const seconds = totalSeconds % 60
+    if (minutes <= 0) return `${seconds}s`
+    return `${minutes}m ${seconds}s`
   }
 
   function cancelCheck() {
