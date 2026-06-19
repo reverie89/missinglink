@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorCategory, type LinkCheckResult } from '../../../shared/types'
 import { useAppStore } from '../store/useAppStore'
+import { getResultKey } from '../utils/results'
 import { ScreenshotModal } from './ScreenshotModal'
 import styles from './ScreenshotModal.module.css'
 
@@ -25,11 +26,14 @@ const BASE_RESULT: LinkCheckResult = {
 }
 
 function setSelectedResult(url: string = LONG_URL): void {
+  // The modal derives its row from the live results array via selectedResultKey,
+  // so the result must be present in crawlResults (the active mode's array) and
+  // the key set to match.
+  const result: LinkCheckResult = { ...BASE_RESULT, url }
   useAppStore.setState({
-    selectedResult: {
-      ...BASE_RESULT,
-      url,
-    },
+    mode: 'crawl',
+    crawlResults: [result],
+    selectedResultKey: getResultKey(result),
   })
 }
 
@@ -50,7 +54,7 @@ function setExecCommand(mock: ReturnType<typeof vi.fn>): void {
 describe('ScreenshotModal', () => {
   beforeEach(() => {
     vi.useRealTimers()
-    useAppStore.setState({ selectedResult: null })
+    useAppStore.setState({ selectedResultKey: null, crawlResults: [] })
     // Partial mock — only the IPC surface this component touches. Cast because
     // the global `window.electronAPI` type requires the full ElectronAPI shape.
     ;(window as any).electronAPI = {
@@ -60,7 +64,7 @@ describe('ScreenshotModal', () => {
 
   afterEach(() => {
     cleanup()
-    useAppStore.setState({ selectedResult: null })
+    useAppStore.setState({ selectedResultKey: null, crawlResults: [] })
     vi.clearAllMocks()
   })
 

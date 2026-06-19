@@ -23,7 +23,7 @@ export function TopBar() {
   const crawlDomain = useAppStore((s) => s.crawlDomain)
   const setCrawlDomain = useAppStore((s) => s.setCrawlDomain)
   const crawlResults = useAppStore((s) => s.crawlResults)
-  const selectedResult = useAppStore((s) => s.selectedResult)
+  const selectedResultKey = useAppStore((s) => s.selectedResultKey)
   // Per-stage counts derived from the result array — single source of truth shared
   // with the table, so the progress text can never drift out of sync with the rows.
   const stages = useAppStore(selectStageCounts)
@@ -33,7 +33,7 @@ export function TopBar() {
   const [urlInput, setUrlInput] = useState('')
   const [checkStartError, setCheckStartError] = useState<string | null>(null)
   const [crawlStartError, setCrawlStartError] = useState<string | null>(null)
-  const isScreenshotModalOpen = Boolean(selectedResult?.screenshotPath)
+  const isScreenshotModalOpen = selectedResultKey !== null
 
   // Handle Escape key to abort crawling
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { isBroken, isWarning, LinkCheckStep } from '../../../shared/types'
 import type { LinkCheckResult } from '../../../shared/types'
 import type { AppState } from '../store/useAppStore'
+import { getResultKey } from '../utils/results'
 
 /**
  * Derived store selectors. Pure functions of `AppState` — no state mutation,
@@ -15,6 +16,22 @@ import type { AppState } from '../store/useAppStore'
 /** Results for the currently active mode (check → urlCheckResults, crawl → crawlResults). */
 export const selectCurrentResults = (state: AppState): LinkCheckResult[] => {
   return state.mode === 'check' ? state.urlCheckResults : state.crawlResults
+}
+
+/**
+ * The live result row currently shown in the screenshot modal, resolved from
+ * `selectedResultKey` against the active results array. Re-derived on every
+ * store change so the modal reacts to step updates (e.g. a screenshot
+ * finishing) without the store needing to sync a separate snapshot. Returns
+ * `null` when nothing is selected or the row no longer exists.
+ */
+export const selectSelectedResult = (state: AppState): LinkCheckResult | null => {
+  if (!state.selectedResultKey) return null
+  return (
+    selectCurrentResults(state).find(
+      (r) => getResultKey(r) === state.selectedResultKey,
+    ) ?? null
+  )
 }
 
 /** Results to export — currently identical to selectCurrentResults. */

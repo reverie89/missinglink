@@ -43,6 +43,12 @@
   font-family: var(--font-mono);
 }
 
+/* Wraps the broken-link StatusBadge so it stays anchored between the URL and
+   the action buttons instead of being squeezed by the URL's flex: 1. */
+.statusBadge {
+  flex: 0 0 auto;
+}
+
 .headerActions {
   display: flex;
   align-items: center;
@@ -137,6 +143,12 @@
   font-size: 0.85rem;
 }
 
+/* Shown when screenshot capture failed (e.g. the page never loaded in time). */
+.captureFailed {
+  color: var(--color-broken);
+  font-size: 0.85rem;
+}
+
 .screenshot {
   display: block;
   max-width: 100%;
@@ -168,6 +180,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* A grid item won't shrink below its content's intrinsic width unless told
+     to; without this a long URL forces the metadata grid column (and thus the
+     panel) to overflow. */
+  min-width: 0;
 }
 
 .metaLabel {
@@ -192,14 +208,20 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  /* Allow the flex row to shrink within its grid cell instead of forcing the
+     grid column (and the whole metadata panel) to grow to fit a long URL. */
+  min-width: 0;
 }
 
 .metaValueText {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Confine a long URL to its own horizontal scrollbar rather than ellipsizing
+     (so the full value is reachable) or overflowing the metadata panel. */
+  overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
+  scrollbar-width: thin;
 }
 
 .metaCopyBtn {

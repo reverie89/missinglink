@@ -71,7 +71,11 @@ export interface AppState {
   crawlResults: LinkCheckResult[]
 
   // UI state
-  selectedResult: LinkCheckResult | null
+  // Identity key (see getResultKey) of the result shown in the screenshot
+  // modal. Stored as a key rather than a snapshot so the modal re-derives the
+  // live row from the results array and reacts to step updates (e.g. a
+  // screenshot finishing) without extra sync wiring.
+  selectedResultKey: string | null
   showFilter: ShowFilter
   searchQuery: string
   exportStatus: ExportStatus
@@ -109,7 +113,8 @@ export interface AppState {
   updateStepProgress: (step: StepUpdate) => void
   addUrlCheckResult: (r: LinkCheckResult) => void
   addCrawlResult: (r: LinkCheckResult) => void
-  selectResult: (r: LinkCheckResult | null) => void
+  /** Set the modal to the result identified by `key` (null closes it). */
+  selectResult: (key: string | null) => void
   setShowFilter: (f: ShowFilter) => void
   setSearchQuery: (q: string) => void
   setExportStatus: (s: ExportStatus, error?: string) => void
@@ -131,7 +136,7 @@ export const useAppStore = create<AppState>((set) => ({
   stepProgress: {},
   urlCheckResults: [],
   crawlResults: [],
-  selectedResult: null,
+  selectedResultKey: null,
   showFilter: 'all',
   searchQuery: '',
   exportStatus: 'idle',
@@ -170,7 +175,7 @@ export const useAppStore = create<AppState>((set) => ({
       crawlResults: [],
       progress: null,
       stepProgress: {},
-      selectedResult: null,
+      selectedResultKey: null,
       exportStatus: 'idle',
       exportError: null,
       sortColumn: null,
@@ -217,7 +222,7 @@ export const useAppStore = create<AppState>((set) => ({
       crawlResults: upsertResult(state.crawlResults, withDefaultCompleteStep(r)),
     })),
 
-  selectResult: (r) => set({ selectedResult: r }),
+  selectResult: (key) => set({ selectedResultKey: key }),
 
   setShowFilter: (f) => set({ showFilter: f }),
 

@@ -156,7 +156,7 @@ export function ReportTable() {
                   groupTitle={row.groupTitle}
                   showFoundOn={showFoundOn}
                   columnWidths={columnWidths}
-                  onOpenScreenshot={selectResult}
+                  onOpenScreenshot={(result) => selectResult(getResultKey(result))}
                   style={rowStyle}
                 />
               )

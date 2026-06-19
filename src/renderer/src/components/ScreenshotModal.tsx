@@ -1,21 +1,26 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../store/useAppStore'
+import { selectSelectedResult } from '../selectors/results'
 import { formatHtmlCode } from '../utils/htmlUtils'
 import { formatCheckedAt, formatResponseTime } from '../utils/format'
 import { useDismissOnEscape } from '../hooks/useDismissOnEscape'
 import { CopyActionButton } from './CopyActionButton'
+import { StatusBadge } from './StatusBadge'
 import styles from './ScreenshotModal.module.css'
 
 export function ScreenshotModal() {
-  const selectedResult = useAppStore((s) => s.selectedResult)
+  // Live row derived from selectedResultKey so the modal reacts to step updates
+  // (e.g. a screenshot finishing while the modal is open) without sync wiring.
+  const selectedResult = useAppStore(selectSelectedResult)
   const selectResult = useAppStore((s) => s.selectResult)
   const [dataUrl, setDataUrl] = useState('')
-  const isOpen = Boolean(selectedResult?.screenshotPath)
+  const isOpen = Boolean(selectedResult)
 
   useDismissOnEscape(isOpen, () => selectResult(null))
 
   // Load screenshot as base64 data URL via IPC to avoid file:// cross-origin
   // restriction when the renderer is served from http://localhost in dev mode.
+  // Depends on the live screenshotPath so it re-fires when capture completes.
   useEffect(() => {
     let cancelled = false
     if (!selectedResult?.screenshotPath) {
@@ -36,7 +41,7 @@ export function ScreenshotModal() {
     }
   }, [selectedResult?.screenshotPath])
 
-  if (!selectedResult?.screenshotPath) return null
+  if (!selectedResult) return null
   const foundOnValue = selectedResult.foundOnPage || 'Direct URL check'
 
   return (
@@ -51,6 +56,9 @@ export function ScreenshotModal() {
         <div className={styles.header}>
           <div className={styles.url} title={selectedResult.url}>
             {selectedResult.url}
+          </div>
+          <div className={styles.statusBadge}>
+            <StatusBadge result={selectedResult} />
           </div>
           <div className={styles.headerActions}>
             <CopyActionButton
@@ -69,8 +77,33 @@ export function ScreenshotModal() {
             </button>
           </div>
         </div>
-        
-        {/* Top Panel: Target Element */}
+
+        {selectedResult.screenshotAnnotationError && (
+          <div className={styles.annotationWarning}>
+            Annotation failed: {selectedResult.screenshotAnnotationError}
+          </div>
+        )}
+
+        {/* Center Panel: Screenshot */}
+        <div className={styles.imageWrapper}>
+          {dataUrl ? (
+            <img
+              src={dataUrl}
+              alt={`Screenshot of ${selectedResult.url}`}
+              className={styles.screenshot}
+            />
+          ) : selectedResult.screenshotCaptureError ? (
+            <div className={styles.captureFailed} title={selectedResult.screenshotCaptureError}>
+              Screenshot capture failed
+            </div>
+          ) : selectedResult.screenshotPath ? (
+            <div className={styles.loading}>Loading…</div>
+          ) : (
+            <div className={styles.loading}>Capturing screenshot…</div>
+          )}
+        </div>
+
+        {/* Target Element (rendered after the image; arrives with the screenshot step) */}
         {selectedResult.targetElementHtml && (
           <div className={styles.targetElementPanel}>
             <div className={styles.panelHeader}>Target Element</div>
@@ -81,36 +114,11 @@ export function ScreenshotModal() {
             </div>
           </div>
         )}
-        
-        {selectedResult.screenshotAnnotationError && (
-          <div className={styles.annotationWarning}>
-            Annotation failed: {selectedResult.screenshotAnnotationError}
-          </div>
-        )}
-        
-        {/* Center Panel: Screenshot */}
-        <div className={styles.imageWrapper}>
-          {dataUrl ? (
-            <img
-              src={dataUrl}
-              alt={`Screenshot of ${selectedResult.url}`}
-              className={styles.screenshot}
-            />
-          ) : (
-            <div className={styles.loading}>Loading…</div>
-          )}
-        </div>
-        
+
         {/* Bottom Panel: Metadata */}
         <div className={styles.metadataPanel}>
           <div className={styles.panelHeader}>Metadata</div>
           <div className={styles.metadataContent}>
-            <div className={styles.metaRow}>
-              <span className={styles.metaLabel}>Status:</span>
-              <span className={styles.metaValue}>
-                {selectedResult.status ?? 'N/A'}
-              </span>
-            </div>
             <div className={styles.metaRow}>
               <span className={styles.metaLabel}>Error:</span>
               <span className={styles.metaValue}>

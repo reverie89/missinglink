@@ -107,7 +107,7 @@ export function ResultRow({
         {formatResponseTime(result.responseTime)}
       </div>
       <div className={`${styles.cell} ${styles.cellScreenshot}`} style={getColumnStyle(columnWidths, 'screenshot')}>
-        {result.screenshotPath ? (
+        {result.screenshotPath || screenshotPending ? (
           <button
             className={styles.screenshotBtn}
             onClick={(e) => {
@@ -119,7 +119,7 @@ export function ResultRow({
           >
             View
           </button>
-        ) : screenshotPending ? 'Pending…' : screenshotFailed ? (
+        ) : screenshotFailed ? (
           <span className={styles.screenshotFailed} title={result.screenshotCaptureError ?? 'Screenshot capture failed'}>
             Failed
           </span>
