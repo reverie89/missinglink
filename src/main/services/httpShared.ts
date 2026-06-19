@@ -15,12 +15,12 @@ import { OPERATION_TIMEOUT_MS } from '../config'
 // ── Concurrency / timing config (single source of truth) ────────────────────
 
 /** HTTP request timeout. Shares the operation-timeout value used app-wide. */
-export const REQUEST_TIMEOUT_MS = OPERATION_TIMEOUT_MS
+const REQUEST_TIMEOUT_MS = OPERATION_TIMEOUT_MS
 export const RETRY_DELAY_MS = 1_000
-export const MAX_RETRIES = 2
-export const GLOBAL_CONCURRENCY = 10
-export const PER_DOMAIN_CONCURRENCY = 2
-export const PER_DOMAIN_MIN_TIME = 500 // ms between requests to same domain
+const MAX_RETRIES = 2
+const GLOBAL_CONCURRENCY = 10
+const PER_DOMAIN_CONCURRENCY = 2
+const PER_DOMAIN_MIN_TIME = 500 // ms between requests to same domain
 
 // Crawl-specific limits
 export const MAX_CRAWL_PAGES = 2000      // hard cap on pages fetched during a BFS crawl
@@ -135,7 +135,7 @@ export function buildErrorDetails(category: ErrorCategory, rawError: string): Er
 // ── Fetch + retry/classify ───────────────────────────────────────────────────
 
 /** Successful HTTP response from {@link fetchWithRetry}. */
-export interface FetchSuccess {
+interface FetchSuccess {
   ok: true
   response: Response
   finalUrl: string
@@ -143,7 +143,7 @@ export interface FetchSuccess {
 }
 
 /** Terminal network-level failure after all retries are exhausted. */
-export interface FetchFailure {
+interface FetchFailure {
   ok: false
   category: ErrorCategory
   statusText: string
@@ -151,12 +151,15 @@ export interface FetchFailure {
   responseTime: number
 }
 
-export type FetchOutcome = FetchSuccess | FetchFailure
+type FetchOutcome = FetchSuccess | FetchFailure
 
-export interface FetchWithRetryOptions {
+interface FetchWithRetryOptions {
   url: string
   signal: AbortSignal
-  headers: HeadersInit
+  // Plain record, matching the shape from browserProfiles (Record<string,string>).
+  // Typed explicitly rather than as the DOM `HeadersInit` because the main-process
+  // tsconfig has no DOM lib.
+  headers: Record<string, string>
 }
 
 /**

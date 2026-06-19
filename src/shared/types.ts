@@ -74,7 +74,7 @@ export interface StepUpdate {
   targetElementHtml?: string;
 }
 
-export const BROKEN_CATEGORIES = new Set<ErrorCategory>([
+const BROKEN_CATEGORIES = new Set<ErrorCategory>([
   ErrorCategory.NOT_FOUND,
   ErrorCategory.SERVER_ERROR,
   ErrorCategory.NETWORK_ERROR,
@@ -83,7 +83,7 @@ export const BROKEN_CATEGORIES = new Set<ErrorCategory>([
   ErrorCategory.INVALID_URL,
 ])
 
-export const WARNING_CATEGORIES = new Set<ErrorCategory>([
+const WARNING_CATEGORIES = new Set<ErrorCategory>([
   ErrorCategory.BLOCKED,
 ])
 

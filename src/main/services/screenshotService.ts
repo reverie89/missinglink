@@ -243,7 +243,13 @@ async function annotateHighlight(
   signal?: AbortSignal,
 ): Promise<Buffer> {
   throwIfAborted(signal)
-  const image = await Jimp.read(jpegBuffer)
+  // `Jimp.read` returns a `JimpInstance`, but Jimp v1's typings re-export the
+  // instance type in a way TS sees as structurally identical-but-unrelated to
+  // the named `JimpInstance` import (the "two different types with this name
+  // exist, but they are unrelated" error). The runtime instance is a real
+  // JimpInstance, so narrow at this single boundary rather than loosening the
+  // draw helpers' parameter types.
+  const image = (await Jimp.read(jpegBuffer)) as JimpInstance
 
   // Outer glow rect (outset left/right/bottom only; no upward bleed)
   drawFilledRect(image, Math.max(0, imgX - HIGHLIGHT_OUTSET_X), imgY, w + HIGHLIGHT_OUTSET_X * 2, h + HIGHLIGHT_OUTSET_BOTTOM, HIGHLIGHT_GLOW, signal)
@@ -642,7 +648,7 @@ function buildTargetLookupScript(opts: {
  * @param opts.brokenLinkUrl Optional — the broken href to locate on the page.
  * @param opts.signal        Shared abort signal (cancellation propagates here).
  */
-export interface CaptureScreenshotOptions {
+interface CaptureScreenshotOptions {
   pageUrl: string
   filename: string
   brokenLinkUrl?: string

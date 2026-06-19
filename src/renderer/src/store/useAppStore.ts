@@ -96,7 +96,8 @@ export interface AppState {
   checkedRows: Set<string>
   toggleRowCheck: (url: string, checkedAt: string) => void
   setRowsChecked: (rows: Array<{ url: string; checkedAt: string }>, checked: boolean) => void
-  toggleAllRows: () => void
+  /** Toggle every key in `keys` together: check all if not all are selected, else uncheck all. */
+  toggleAllRows: (keys: string[]) => void
 
   // Actions
   setMode: (mode: AppMode) => void
@@ -269,21 +270,20 @@ export const useAppStore = create<AppState>((set) => ({
       return { checkedRows: newSet }
     }),
 
-  toggleAllRows: () =>
+  // The filtered result keys are passed in by the caller (TableHeader, which
+  // derives them from selectHeaderCheckboxState) rather than re-derived here.
+  // The store owns state + actions only — importing a selector into the store
+  // would invert that layering (CLAUDE.md §SOLID).
+  toggleAllRows: (keys) =>
     set((state) => {
-      const filteredResults = selectFilteredResults(state)
-      const filteredKeys = filteredResults.map((r) => getResultKey(r))
+      if (keys.length === 0) return {}
 
-      // Check if all filtered rows are currently selected
-      const allSelected = filteredKeys.every((key) => state.checkedRows.has(key))
-
+      const allSelected = keys.every((key) => state.checkedRows.has(key))
       const newSet = new Set(state.checkedRows)
       if (allSelected) {
-        // If all are selected, unselect all filtered rows
-        filteredKeys.forEach((key) => newSet.delete(key))
+        keys.forEach((key) => newSet.delete(key))
       } else {
-        // If not all are selected, select all filtered rows
-        filteredKeys.forEach((key) => newSet.add(key))
+        keys.forEach((key) => newSet.add(key))
       }
       return { checkedRows: newSet }
     }),

@@ -2,6 +2,9 @@ import { useEffect } from 'react'
 import { useAppStore } from '../store/useAppStore'
 import { selectResultsForExport } from '../selectors/results'
 
+/** How long the "Exported!" success state shows before resetting to idle. */
+const EXPORT_IDLE_RESET_MS = 3_000
+
 export function useExport() {
   // Per-field selectors so this hook only re-renders when these slices change.
   const exportStatus = useAppStore((s) => s.exportStatus)
@@ -36,6 +39,4 @@ export function useExport() {
 
   return { exportResults, exportStatus, exportError }
 }
-
-const EXPORT_IDLE_RESET_MS = 3_000
 

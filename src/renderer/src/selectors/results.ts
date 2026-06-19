@@ -46,7 +46,7 @@ export const selectBrokenResults = (state: AppState) =>
 export const selectWarningResults = (state: AppState) =>
   selectCurrentResults(state).filter((r) => isWarning(r.errorCategory))
 
-export const selectOkResults = (state: AppState) =>
+const selectOkResults = (state: AppState) =>
   selectCurrentResults(state).filter((r) => !isBroken(r.errorCategory) && !isWarning(r.errorCategory))
 
 /**
@@ -59,15 +59,19 @@ export const selectOkResults = (state: AppState) =>
  * Derived from the same array the table renders, so it can never drift out of
  * sync with the displayed rows.
  */
-export interface StageCounts {
+interface StageCounts {
   checking: number
   screenshots: number
   completed: number
   total: number
 }
 
-export const selectStageCounts = (state: AppState): StageCounts => {
-  const results = selectCurrentResults(state)
+/**
+ * Shared stage bucketing used by both `selectStageCounts` (all rows) and
+ * `selectLinkStageCounts` (links only). Takes the already-filtered array so the
+ * two selectors only differ in how they derive that array (CLAUDE.md §DRY).
+ */
+function countStages(results: LinkCheckResult[]): StageCounts {
   let checking = 0
   let screenshots = 0
   let completed = 0
@@ -83,6 +87,9 @@ export const selectStageCounts = (state: AppState): StageCounts => {
   }
   return { checking, screenshots, completed, total: results.length }
 }
+
+export const selectStageCounts = (state: AppState): StageCounts =>
+  countStages(selectCurrentResults(state))
 
 /**
  * Same stage bucketing as `selectStageCounts`, but restricted to *links* — i.e.
@@ -100,20 +107,7 @@ export const selectLinkStageCounts = (state: AppState): StageCounts => {
     state.mode === 'check'
       ? all
       : all.filter((r) => isLink(r.url, state.crawlDomain))
-  let checking = 0
-  let screenshots = 0
-  let completed = 0
-  for (const r of results) {
-    switch (r.currentStep) {
-      case LinkCheckStep.HTTP_REQUEST:
-      case LinkCheckStep.HTTP_COMPLETE:        checking++; break
-      case LinkCheckStep.SCREENSHOT_START:
-      case LinkCheckStep.SCREENSHOT_COMPLETE:  screenshots++; break
-      case LinkCheckStep.COMPLETE:             completed++; break
-      default:                                 break
-    }
-  }
-  return { checking, screenshots, completed, total: results.length }
+  return countStages(results)
 }
 
 export const selectFilteredResults = (state: AppState): LinkCheckResult[] => {

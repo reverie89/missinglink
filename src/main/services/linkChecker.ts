@@ -40,10 +40,10 @@ function emitCompleteStep(
     url,
     checkedAt,
     step: LinkCheckStep.HTTP_COMPLETE,
-    status: undefined,
-    statusText: undefined,
-    errorCategory: undefined,
-    errorDetails: undefined,
+    // status/statusText/errorCategory/errorDetails all come from `overrides`
+    // (the constraint above requires the last three; status is optional and
+    // omitted when absent). Declaring them as `undefined` first would be dead
+    // code — the spread overwrites them unconditionally.
     ...overrides,
   })
 }

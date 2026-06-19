@@ -1,5 +1,6 @@
 import { useAppStore, type ColumnKey } from '../store/useAppStore'
-import { selectHeaderCheckboxState } from '../selectors/results'
+import { selectFilteredResults, selectHeaderCheckboxState } from '../selectors/results'
+import { getResultKey } from '../utils/results'
 import { SortIndicator } from './StatusBadge'
 import { TriStateCheckbox } from './TriStateCheckbox'
 import { ResizeHandle } from './ResizeHandle'
@@ -26,6 +27,9 @@ export function TableHeader({
   onToggleSort,
 }: TableHeaderProps) {
   const headerCheckboxState = useAppStore(selectHeaderCheckboxState)
+  // The filtered row keys, passed to `toggleAllRows` so the store doesn't have
+  // to re-derive (and import) a selector to decide which rows to flip.
+  const filteredKeys = useAppStore((s) => selectFilteredResults(s).map(getResultKey))
   const toggleAllRows = useAppStore((s) => s.toggleAllRows)
   const columnWidths = useAppStore((s) => s.columnWidths)
   const setColumnWidth = useAppStore((s) => s.setColumnWidth)
@@ -42,7 +46,7 @@ export function TableHeader({
       >
         <TriStateCheckbox
           state={headerCheckboxState}
-          onChange={() => toggleAllRows()}
+          onChange={() => toggleAllRows(filteredKeys)}
           ariaLabel="Select all visible links"
         />
       </div>

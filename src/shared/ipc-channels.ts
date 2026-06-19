@@ -48,5 +48,3 @@ export const IpcChannels = {
   // Renderer → Main: clear all screenshots
   CLEAR_SCREENSHOTS: 'clear-screenshots',
 } as const
-
-export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

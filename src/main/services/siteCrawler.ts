@@ -276,7 +276,7 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   // Crawl state
   const crawled = new Set<string>()     // pages whose HTML we've fetched
-  const checked_urls = new Set<string>() // URLs we've reported results for
+  const checkedUrls = new Set<string>() // URLs we've reported results for
   const crawlQueue: Array<{ url: string; foundOnPage?: string }> = []
 
   // External links to check after BFS (deduped)
@@ -294,12 +294,12 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
 
   function emitProgress(currentUrl: string) {
     if (signal.aborted) return
-    // `checked_urls` already holds every distinct URL we've decided to check —
+    // `checkedUrls` already holds every distinct URL we've decided to check —
     // internal pages (crawl seeds + discovered) AND external links. Each is
     // added exactly once, so its size is the true discovered total. Do NOT add
     // `externalQueue.length`: those same external links are already in
-    // `checked_urls`, so summing the two double-counts them.
-    const total = checked_urls.size
+    // `checkedUrls`, so summing the two double-counts them.
+    const total = checkedUrls.size
     onProgress({
       checked,
       total: Math.max(total, checked),
@@ -324,14 +324,14 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       // Seed queue with sitemap URLs (already normalised)
       for (const u of sitemapUrls) {
         const norm = normaliseUrl(u)
-        if (!checked_urls.has(norm)) {
-          checked_urls.add(norm)
+        if (!checkedUrls.has(norm)) {
+          checkedUrls.add(norm)
           crawlQueue.push({ url: norm })
         }
       }
     } else {
       // No sitemap — start from root
-      checked_urls.add(normStart)
+      checkedUrls.add(normStart)
       crawlQueue.push({ url: normStart })
     }
 
@@ -377,8 +377,8 @@ export async function crawlSite(startUrl: string, options: CrawlCheckOptions): P
       const links = extractLinks(fetched.html, fetched.finalUrl || pageUrl)
 
       for (const link of links) {
-        if (checked_urls.has(link)) continue
-        checked_urls.add(link)
+        if (checkedUrls.has(link)) continue
+        checkedUrls.add(link)
 
         try {
           const linkHostname = new URL(link).hostname
