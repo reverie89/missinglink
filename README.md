@@ -1,3 +1,9 @@
+> ⚠️ **This project is archived and no longer maintained.**
+>
+> Please go to **[linkii](https://github.com/reverie89/linkii)**  for the current, actively developed version.
+
+---
+
 # Missing Link
 
 [![GitHub Release](https://img.shields.io/github/v/release/reverie89/missing-link?label=Download)](../../releases/latest)
